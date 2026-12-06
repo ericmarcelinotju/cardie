@@ -129,7 +129,7 @@ describe('hidden information', () => {
     const table = playingTable([zone({ id: 'room', col: 0, faceUp: false })]);
     table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'count', count: 1 } });
     const cardId = handOf(table, HOST)[0]?.id ?? '';
-    table.playCard(HOST, cardId, 'room');
+    table.playCards(HOST, [cardId], 'room');
     expect(table.viewFor(HOST).board?.cards.room?.[0]?.face).not.toBeNull();
     expect(table.viewFor(GUEST).board?.cards.room?.[0]?.face).toBeNull();
     expect(table.viewFor(GUEST).board?.cards.room?.[0]?.back).toBe('Back');
@@ -150,36 +150,36 @@ describe('putting cards on the board', () => {
 
   it('moves a card from the hand to a zone', () => {
     const { table, first } = tableWithCardInGuestHand();
-    expect(table.playCard(GUEST, first, 'center')).toEqual({ ok: true });
+    expect(table.playCards(GUEST, [first], 'center')).toEqual({ ok: true });
     expect(handOf(table, GUEST)).toHaveLength(1);
     expect(table.viewFor(HOST).board?.cards.center?.[0]?.id).toBe(first);
   });
 
   it('only allows zones that were set up', () => {
     const { table, first } = tableWithCardInGuestHand();
-    expect(table.playCard(GUEST, first, 'nowhere')).toEqual({ ok: false, error: 'UNKNOWN_ZONE' });
+    expect(table.playCards(GUEST, [first], 'nowhere')).toEqual({ ok: false, error: 'UNKNOWN_ZONE' });
   });
 
   it('respects zone capacity', () => {
     const { table, first, second } = tableWithCardInGuestHand([zone({ id: 'slot', col: 0, capacity: 1 })]);
-    table.playCard(GUEST, first, 'slot');
-    expect(table.playCard(GUEST, second, 'slot')).toEqual({ ok: false, error: 'ZONE_FULL' });
+    table.playCards(GUEST, [first], 'slot');
+    expect(table.playCards(GUEST, [second], 'slot')).toEqual({ ok: false, error: 'ZONE_FULL' });
     expect(handOf(table, GUEST)).toHaveLength(1);
   });
 
   it('respects host-only zones', () => {
     const { table, first } = tableWithCardInGuestHand([zone({ id: 'dk', col: 0, placeableBy: 'host' })]);
-    expect(table.playCard(GUEST, first, 'dk')).toEqual({ ok: false, error: 'ZONE_HOST_ONLY' });
+    expect(table.playCards(GUEST, [first], 'dk')).toEqual({ ok: false, error: 'ZONE_HOST_ONLY' });
   });
 
   it('only accepts cards with a matching tag when the zone lists tags', () => {
     const { table, first } = tableWithCardInGuestHand([zone({ id: 'enemy-slot', col: 0, acceptsTags: ['enemy'] })]);
-    expect(table.playCard(GUEST, first, 'enemy-slot')).toEqual({ ok: false, error: 'ZONE_REJECTS_CARD' });
+    expect(table.playCards(GUEST, [first], 'enemy-slot')).toEqual({ ok: false, error: 'ZONE_REJECTS_CARD' });
   });
 
   it('cannot play a card you do not hold', () => {
     const { table, first } = tableWithCardInGuestHand();
-    expect(table.playCard(HOST, first, 'center')).toEqual({ ok: false, error: 'CARD_NOT_IN_HAND' });
+    expect(table.playCards(HOST, [first], 'center')).toEqual({ ok: false, error: 'CARD_NOT_IN_HAND' });
   });
 
   it('lets only the host or the placer flip a card', () => {
@@ -191,7 +191,7 @@ describe('putting cards on the board', () => {
       mode: { kind: 'count', count: 1 },
     });
     const cardId = handOf(table, GUEST)[0]?.id ?? '';
-    table.playCard(GUEST, cardId, 'room');
+    table.playCards(GUEST, [cardId], 'room');
     expect(table.flipCard('third', cardId)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_FLIP' });
     expect(table.flipCard(HOST, cardId)).toEqual({ ok: true });
     expect(table.viewFor('third').board?.cards.room?.[0]?.face).not.toBeNull();

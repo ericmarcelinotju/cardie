@@ -47,8 +47,8 @@ describe('card put on another card', () => {
     const table = tableWith([zone({ id: 'pile', col: 0 })], [descendingSameSuit], [9, 7]);
     table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } });
     const [nine, seven] = handIds(table);
-    expect(table.playCard(HOST, nine!, 'pile')).toEqual({ ok: true });
-    expect(table.playCard(HOST, seven!, 'pile')).toEqual({
+    expect(table.playCards(HOST, [nine!], 'pile')).toEqual({ ok: true });
+    expect(table.playCards(HOST, [seven!], 'pile')).toEqual({
       ok: false,
       error: 'RULE_BROKEN',
       detail: 'One lower, same suit',
@@ -59,8 +59,8 @@ describe('card put on another card', () => {
     const table = tableWith([zone({ id: 'pile', col: 0 })], [descendingSameSuit], [9, 8]);
     table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } });
     const [nine, eight] = handIds(table);
-    table.playCard(HOST, nine!, 'pile');
-    expect(table.playCard(HOST, eight!, 'pile')).toEqual({ ok: true });
+    table.playCards(HOST, [nine!], 'pile');
+    expect(table.playCards(HOST, [eight!], 'pile')).toEqual({ ok: true });
     expect(titles(table, 'pile')).toEqual(['9', '8']);
   });
 
@@ -104,7 +104,7 @@ describe('card put on another card', () => {
     const zones = [zone({ id: 'pile', col: 0 }), zone({ id: 'done', col: 1 })];
     const table = tableWith(zones, [descendingSameSuit, collect], [3, 2, 1]);
     table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } });
-    for (const id of handIds(table)) table.playCard(HOST, id, 'pile');
+    for (const id of handIds(table)) table.playCards(HOST, [id], 'pile');
     expect(titles(table, 'pile')).toEqual([]);
     expect(titles(table, 'done')).toEqual(['3', '2', '1']);
   });
@@ -122,9 +122,9 @@ describe('card put on the table', () => {
     const table = tableWith(zones, [kingsOnly], [5, 13]);
     table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } });
     const [five, king] = handIds(table);
-    expect(table.playCard(HOST, five!, 'pile')).toMatchObject({ error: 'RULE_BROKEN' });
-    expect(table.playCard(HOST, five!, 'free')).toEqual({ ok: true });
-    expect(table.playCard(HOST, king!, 'pile')).toEqual({ ok: true });
+    expect(table.playCards(HOST, [five!], 'pile')).toMatchObject({ error: 'RULE_BROKEN' });
+    expect(table.playCards(HOST, [five!], 'free')).toEqual({ ok: true });
+    expect(table.playCards(HOST, [king!], 'pile')).toEqual({ ok: true });
   });
 });
 
@@ -145,5 +145,60 @@ describe('trigger setup', () => {
       ],
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('playing groups against the previous group', () => {
+  const combinations = [
+    { name: 'single', size: 1, key: { attribute: 'rank' } },
+    { name: 'pair', size: 2, groups: { attribute: 'rank', counts: [2] }, key: { attribute: 'rank' } },
+  ];
+  const beatTheLast: TriggerInput[] = [
+    {
+      name: 'Beat the last play',
+      on: 'onCard',
+      require: [{ check: 'combination' }, { check: 'beatsCoveredGroup' }],
+      then: [{ effect: 'moveCoveredTo', toZone: 'discard' }],
+    },
+    {
+      name: 'Open with the 2',
+      on: 'onTable',
+      zones: ['center'],
+      require: [{ check: 'combination' }, { check: 'firstInZoneIncludes', attributes: { rank: 2 } }],
+    },
+  ];
+
+  function pairTable(ranks: number[]) {
+    const table = new Table(firstIndexRandom);
+    table.addPlayer(HOST, 'Host');
+    table.registerDeck(HOST, rankedDeck('main', ranks));
+    table.configureBoard(
+      HOST,
+      BoardLayoutSchema.parse({
+        zones: [zone({ id: 'center', col: 0 }), zone({ id: 'discard', col: 1 })],
+        triggers: beatTheLast,
+        combinations,
+      }),
+    );
+    table.startGame(HOST);
+    table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } });
+    return table;
+  }
+
+  it('needs the opening card, a valid combination, and a higher same-size group', () => {
+    const table = pairTable([3, 3, 2, 2, 5, 9]);
+    const ids = (rank: number) =>
+      table
+        .viewFor(HOST)
+        .hand.filter((card) => card.face?.attributes.rank === rank)
+        .map((card) => card.id);
+    expect(table.playCards(HOST, ids(3), 'center')).toMatchObject({ detail: 'Open with the 2' });
+    expect(table.playCards(HOST, [...ids(5), ...ids(9)], 'center')).toMatchObject({ detail: 'Open with the 2' });
+    expect(table.playCards(HOST, ids(2), 'center')).toEqual({ ok: true });
+    expect(table.playCards(HOST, ids(5), 'center')).toMatchObject({ detail: 'Beat the last play' });
+    expect(table.playCards(HOST, ids(3), 'center')).toEqual({ ok: true });
+
+    expect(titles(table, 'center')).toEqual(['3', '3']);
+    expect(titles(table, 'discard')).toEqual(['2', '2']);
   });
 });

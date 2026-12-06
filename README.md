@@ -1,8 +1,9 @@
 # Tabletop — online card & board game simulator
 
 A small, generic web tabletop for playtesting card and board games online with friends.
-It runs a free-form **sandbox table** whose rules are written as **triggers** (e.g. one-suit Spider Solitaire as a preset).
-Big Two and Spider also exist as coded rule modules in the engine; their screens come next, then Demon King's Journey.
+Every game is **data**, not code: a board of zones, decks, **triggers**, **combinations** and an optional **turn setup**.
+Presets: **Big Two** (2–4 players), **Spider Solitaire** (one suit), a standard 52-card table and a blank table.
+Demon King's Journey comes next.
 Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 
 ## What it does
@@ -22,7 +23,14 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
      cards form a run.
    - _Then_ effects: reveal the card left behind, collect a completed run into another zone.
      Checks read card **attributes** (e.g. `rank`, `suit`, `color`). Dealing fires effects but never refuses.
-6. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
+     More checks: the cards form a **combination**, they **beat the last play**, the first play in a zone includes a
+     given card or the player's lowest card. More effects: move the previous cards away.
+6. **Combinations** — named groups played together, e.g. pair, straight, full house: size, same attribute, value
+   counts (`[3, 2]`), consecutive values, a tier (higher beats lower) and a key to break ties.
+7. **Turns** — seat order once the host clicks _Start turns_; the first player is the host, the holder of a given
+   card, or the holder of the lowest card. Pass (the leader must play); when everyone else passes, chosen zones are
+   cleared and the last player leads; optionally the first to empty their hand wins.
+8. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
 
 ## Run it
 
@@ -55,6 +63,9 @@ Client: `VITE_SERVER_URL` to point at a server on another host.
 4. Host: **Shuffle**, then **Deal** to players or zones.
 5. Everyone: select a card in your hand (or click a card on the table), then click a zone or a card in another
    zone to put it there. A selected table card can also be flipped (host or the player who placed it).
+
+**Big Two preset:** deal 13 each, then _Start turns_. Select several hand cards (sort them by `power`) and play them
+to the Table, or Pass. Straights follow the Big Two order (3 low … 2 high).
 
 **Spider Solitaire preset:** follow the deal steps shown in setup. Its two triggers enforce "build down by one
 in suit", "only ordered runs move", turn up exposed cards and clear finished King→Ace runs.
@@ -115,7 +126,8 @@ In board setup, open _Or paste a game definition (JSON)_:
 }
 ```
 
-Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. `display` is `stack`, `fan` (default)
+The setup panel's JSON box always shows the current definition, so combinations and turns can be edited there.
+See `features/sandbox/board-setup/presets/big-two.ts` for a full example. Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. `display` is `stack`, `fan` (default)
 or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones: []` watches every zone. Limits live in
 `packages/engine/src/shared/limits.ts`.
 
@@ -124,7 +136,7 @@ or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones:
 ```
 packages/
   engine/   rules only, no I/O — card, deck, hand, board, trigger, table; session (lobby/start/outcome) runs any
-            GameModule; games/ = sandbox (the table), big-two, spider
+            GameModule; games/sandbox is the data-driven table every preset runs on
   server/   Colyseus room: validates commands, runs a GameSession, sends each player their view
   client/   Vite + Three.js — features/lobby, features/session (header, waiting room),
             features/sandbox (3D scene, hand, decks, board setup with zone + trigger editors, presets)

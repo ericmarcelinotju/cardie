@@ -1,4 +1,4 @@
-import type { BigTwoView, SessionView, TableView } from '@tabletop/engine';
+import type { SessionView, TableView } from '@tabletop/engine';
 import { Client as SdkClient, type Room as SdkRoom } from '@colyseus/sdk';
 import { Server } from 'colyseus';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -103,36 +103,15 @@ describe('sandbox table room', () => {
   });
 });
 
-describe('Big Two room', () => {
-  it('deals 13 private cards each and locks the table once playing', async () => {
+describe('game choice and joining', () => {
+  it('locks the table once the game is playing', async () => {
     const sdk = new SdkClient(`ws://localhost:${PORT}`);
-    const host = player<BigTwoView>(await sdk.create(ROOM_NAME, { nickname: 'Host', game: 'big-two' }));
-    const guest = player<BigTwoView>(await sdk.joinById(host.room.roomId, { nickname: 'Guest' }));
-    await host.viewWhere((view) => view.players.length === 2);
-
-    const guestDealt = guest.viewWhere((view) => view.phase === 'playing');
+    const host = player(await sdk.create(ROOM_NAME, { nickname: 'Host', game: 'sandbox' }));
+    const started = host.viewWhere((view) => view.phase === 'playing');
     host.start();
-    const view = await guestDealt;
-    expect(view.game.id).toBe('big-two');
-    expect(view.state?.hand).toHaveLength(13);
-    expect(view.state?.handCounts[host.room.sessionId]).toBe(13);
-
+    expect((await started).game.id).toBe('sandbox');
     await expect(sdk.joinById(host.room.roomId, { nickname: 'Late' })).rejects.toThrow();
-
-    await guest.room.leave();
     await host.room.leave();
-  });
-});
-
-describe('Spider room', () => {
-  it('is a one-player table', async () => {
-    const sdk = new SdkClient(`ws://localhost:${PORT}`);
-    const solo = player(await sdk.create(ROOM_NAME, { nickname: 'Solo', game: 'spider' }));
-    await expect(sdk.joinById(solo.room.roomId, { nickname: 'Guest' })).rejects.toThrow();
-    const started = solo.viewWhere((view) => view.phase === 'playing');
-    solo.start();
-    expect((await started).game.id).toBe('spider');
-    await solo.room.leave();
   });
 
   it('rejects unknown games', async () => {

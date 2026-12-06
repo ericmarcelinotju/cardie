@@ -10,6 +10,9 @@ import { fail, ok, type Result } from '../shared/result';
 import type { DealRequest } from './deal-request';
 import type { TableError } from './table-errors';
 import type { BoardCardView, BoardView, TablePhase, TableView } from './table-view';
+import { TurnOrder } from './turn-order';
+import type { TurnConfig } from '../board/turn-config';
+import { hasAttributes, lowestBy } from '../trigger/trigger-rules';
 
 interface Player {
   id: PlayerId;
@@ -31,6 +34,8 @@ export class Table {
   private readonly players = new Map<PlayerId, Player>();
   private readonly decks = new Map<DeckId, Deck>();
   private board: Board | null = null;
+  private turns: TurnOrder | null = null;
+  private winner: PlayerId | null = null;
 
   constructor(private readonly random: RandomSource) {}
 
@@ -44,6 +49,7 @@ export class Table {
 
   removePlayer(id: PlayerId): void {
     this.players.delete(id);
+    this.turns?.remove(id);
     if (this.hostId === id) this.hostId = this.players.keys().next().value ?? null;
   }
 
@@ -110,20 +116,65 @@ export class Table {
     return ok();
   }
 
-  playCard(actor: PlayerId, cardId: CardId, zoneId: ZoneId): TableResult {
+  /** Puts one or more cards from the actor's hand into a zone, as one group. */
+  playCards(actor: PlayerId, cardIds: CardId[], zoneId: ZoneId): TableResult {
     if (this.phase !== 'playing') return fail('WRONG_PHASE');
     const board = this.board;
     if (!board) return fail('BOARD_NOT_CONFIGURED');
+    const denied = this.requireTurn(actor);
+    if (denied) return denied;
     const hand = this.players.get(actor)?.hand;
     if (!hand) return fail('UNKNOWN_PLAYER');
-    const card = hand.list().find((candidate) => candidate.id === cardId);
-    if (!card) return fail('CARD_NOT_IN_HAND');
+    const cards = cardIds.map((id) => hand.list().find((candidate) => candidate.id === id));
+    if (new Set(cardIds).size !== cardIds.length || cards.some((card) => !card)) return fail('CARD_NOT_IN_HAND');
+    const group = cards as Card[];
 
-    const allowed = board.checkPlacement({ cards: [card], zoneId, byHost: actor === this.hostId });
+    const allowed = board.checkPlacement({
+      cards: group,
+      zoneId,
+      byHost: actor === this.hostId,
+      hand: [...hand.list()],
+    });
     if (!allowed.ok) return allowed;
-    hand.take(cardId);
-    board.land(zoneId, [{ card, faceUp: board.findZone(zoneId)?.faceUp ?? true, placedBy: actor }], null);
+    group.forEach((card) => hand.take(card.id));
+    const faceUp = board.findZone(zoneId)?.faceUp ?? true;
+    board.land(
+      zoneId,
+      group.map((card) => ({ card, faceUp, placedBy: actor })),
+      null,
+    );
+    this.afterPlay(actor);
     return ok();
+  }
+
+  /** Begins seat-order turns, as configured by the board; the host may restart them. */
+  startTurns(actor: PlayerId): TableResult {
+    const denied = this.requireHostIn(actor, 'playing');
+    if (denied) return denied;
+    const config = this.board?.layout.turns;
+    if (!config) return fail('TURNS_NOT_CONFIGURED');
+    const first = this.firstPlayer(config.firstPlayer) ?? this.hostId ?? actor;
+    this.turns = new TurnOrder([...this.players.keys()], first);
+    this.winner = null;
+    return ok();
+  }
+
+  pass(actor: PlayerId): TableResult {
+    const turns = this.turns;
+    const config = this.board?.layout.turns;
+    if (!turns || !config) return fail('TURNS_NOT_STARTED');
+    const denied = this.requireTurn(actor);
+    if (denied) return denied;
+    if (!config.allowPass) return fail('PASS_NOT_ALLOWED');
+    if (config.leaderMustPlay && turns.isLeading(actor)) return fail('LEADER_MUST_PLAY');
+    const roundOver = turns.passed();
+    const clearing = config.whenAllPass;
+    if (roundOver && clearing) clearing.clearZones.forEach((zoneId) => this.board?.clear(zoneId, clearing.toZone));
+    return ok();
+  }
+
+  get winnerId(): PlayerId | null {
+    return this.winner;
   }
 
   /** Moves a board card, with every card on top of it, to another zone. */
@@ -134,6 +185,8 @@ export class Table {
     if (!board || !from) return fail('CARD_NOT_ON_BOARD');
     if (!from.placed.faceUp && from.placed.placedBy !== actor) return fail('NOT_ALLOWED_TO_MOVE');
     if (from.zoneId === zoneId) return fail('SAME_ZONE');
+    const denied = this.requireTurn(actor);
+    if (denied) return denied;
 
     const moving = board.cardsIn(from.zoneId).slice(from.index);
     const allowed = board.checkPlacement({
@@ -143,6 +196,7 @@ export class Table {
     });
     if (!allowed.ok) return allowed;
     board.land(zoneId, board.takeFrom(from.zoneId, from.index), from.zoneId);
+    this.afterPlay(actor);
     return ok();
   }
 
@@ -175,6 +229,8 @@ export class Table {
         topBack: deck.topBack,
       })),
       board: this.board ? this.boardViewFor(viewer, this.board) : null,
+      turns: this.turns?.view() ?? null,
+      winner: this.winner,
     };
   }
 
@@ -207,6 +263,37 @@ export class Table {
     return zones.map((zone) => (card: Card) => {
       if (zone && board.hasRoom(zone, 1)) board.land(zone.id, [{ card, faceUp, placedBy: dealer }], null);
     });
+  }
+
+  private firstPlayer(rule: TurnConfig['firstPlayer']): PlayerId | undefined {
+    const players = [...this.players.values()];
+    switch (rule.rule) {
+      case 'host':
+        return undefined;
+      case 'holding':
+        return players.find((p) => p.hand.list().some((card) => hasAttributes(card, rule.attributes)))?.id;
+      case 'lowest': {
+        const lowest = lowestBy(
+          players.flatMap((p) => p.hand.list()),
+          rule.attribute,
+        );
+        return players.find((p) => lowest && p.hand.list().includes(lowest))?.id;
+      }
+    }
+  }
+
+  /** Once turns have started, only the current player may put cards down. */
+  private requireTurn(actor: PlayerId): TableResult | null {
+    if (this.winner) return fail('GAME_OVER');
+    if (this.turns && this.turns.current !== actor) return fail('NOT_YOUR_TURN');
+    return null;
+  }
+
+  private afterPlay(actor: PlayerId): void {
+    if (!this.turns) return;
+    this.turns.played(actor);
+    const emptied = this.players.get(actor)?.hand.size === 0;
+    if (this.board?.layout.turns?.winWhenHandEmpty && emptied) this.winner = actor;
   }
 
   private requireHost(actor: PlayerId): TableResult | null {

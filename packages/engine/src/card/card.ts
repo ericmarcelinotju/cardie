@@ -11,17 +11,19 @@ export const AttributeNameSchema = z
 export const AttributeValueSchema = z.union([z.number().finite(), z.string().trim().min(1).max(LIMITS.nameLength)]);
 export type AttributeValue = z.infer<typeof AttributeValueSchema>;
 
+export const AttributesSchema = z
+  .record(AttributeNameSchema, AttributeValueSchema)
+  .refine((attributes) => Object.keys(attributes).length <= LIMITS.attributesPerCard, {
+    message: `at most ${LIMITS.attributesPerCard} attributes per card`,
+  });
+export type Attributes = z.infer<typeof AttributesSchema>;
+
 export const CardFaceSchema = z.object({
   title: z.string().trim().min(1).max(LIMITS.cardTitleLength),
   text: z.string().max(LIMITS.cardTextLength).default(''),
   tags: z.array(TagSchema).max(LIMITS.tagsPerCard).default([]),
   /** Values that triggers can compare, e.g. { rank: 7, suit: 'spades' }. */
-  attributes: z
-    .record(AttributeNameSchema, AttributeValueSchema)
-    .refine((attributes) => Object.keys(attributes).length <= LIMITS.attributesPerCard, {
-      message: `at most ${LIMITS.attributesPerCard} attributes per card`,
-    })
-    .default({}),
+  attributes: AttributesSchema.default({}),
 });
 export type CardFace = z.infer<typeof CardFaceSchema>;
 

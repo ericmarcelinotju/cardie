@@ -99,7 +99,8 @@ export class BoardSetupPanel {
   }
 
   private jsonLoader(): HTMLElement {
-    const textarea = el('textarea', { id: 'game-json', rows: 4, 'aria-label': t.setup.customJson });
+    const textarea = el('textarea', { id: 'game-json', rows: 12, 'aria-label': t.setup.customJson });
+    textarea.value = JSON.stringify(this.definition, null, 2);
     const load = () => {
       const parsed = GameDefinitionSchema.safeParse(safeJson(textarea.value));
       if (!parsed.success) return showToast(firstIssue(parsed.error), 'error');

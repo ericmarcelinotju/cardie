@@ -1,12 +1,9 @@
 import type { AnyGameModule } from '../session/game-module';
-import { bigTwo } from './big-two/big-two-module';
 import { sandbox } from './sandbox/sandbox-module';
-import { spider } from './spider/spider-module';
 
+/** Every game is a sandbox table set up from data (zones, decks, triggers, turns); new modules plug in here. */
 export const GAMES = {
   sandbox: sandbox as AnyGameModule,
-  'big-two': bigTwo as AnyGameModule,
-  spider: spider as AnyGameModule,
 } as const;
 
 export type GameId = keyof typeof GAMES;

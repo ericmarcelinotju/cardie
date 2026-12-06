@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PlayerId } from '../board/board';
 import { BoardLayoutSchema } from '../board/board-layout';
 import { DeckDefinitionSchema, IdSchema } from '../deck/deck-definition';
+import { LIMITS } from '../shared/limits';
 import type { Result } from '../shared/result';
 import { DealRequestSchema } from './deal-request';
 import type { Table } from './table';
@@ -16,7 +17,13 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shuffleDeck'), deckId: IdSchema }),
   z.object({ type: z.literal('startGame') }),
   z.object({ type: z.literal('deal'), request: DealRequestSchema }),
-  z.object({ type: z.literal('playCard'), cardId: CardIdSchema, zoneId: IdSchema }),
+  z.object({
+    type: z.literal('playCards'),
+    cardIds: z.array(CardIdSchema).min(1).max(LIMITS.cardsPerPlay),
+    zoneId: IdSchema,
+  }),
+  z.object({ type: z.literal('startTurns') }),
+  z.object({ type: z.literal('pass') }),
   z.object({ type: z.literal('moveCard'), cardId: CardIdSchema, zoneId: IdSchema }),
   z.object({ type: z.literal('flipCard'), cardId: CardIdSchema }),
 ]);
@@ -35,8 +42,12 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.startGame(actor);
     case 'deal':
       return table.deal(actor, command.request);
-    case 'playCard':
-      return table.playCard(actor, command.cardId, command.zoneId);
+    case 'playCards':
+      return table.playCards(actor, command.cardIds, command.zoneId);
+    case 'startTurns':
+      return table.startTurns(actor);
+    case 'pass':
+      return table.pass(actor);
     case 'moveCard':
       return table.moveCard(actor, command.cardId, command.zoneId);
     case 'flipCard':

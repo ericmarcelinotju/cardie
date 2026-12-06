@@ -8,6 +8,7 @@ import { DeckPanel } from './deck-panel';
 import { handCounts } from './hand-counts';
 import { handPanel } from './hand-panel';
 import { rulesPanel } from './rules-panel';
+import { turnPanel } from './turn-panel';
 import { TableScene, type Selection } from './scene/table-scene';
 
 /** Free-form table: the host lays out zones, triggers and decks; players move cards. */
@@ -20,6 +21,7 @@ export class SandboxScreen implements GameScreen {
   private readonly deckPanel: DeckPanel;
   private view: TableView | null = null;
   private selection: Selection | null = null;
+  private sortBy: string | null = null;
 
   constructor(private readonly connection: TableConnection) {
     const send = (command: TableCommandInput) => connection.act(command);
@@ -52,8 +54,15 @@ export class SandboxScreen implements GameScreen {
   }
 
   private sidePanels(view: TableView, isHost: boolean): (HTMLElement | null)[] {
-    const rules = view.board ? rulesPanel(view.board.layout.triggers) : null;
-    if (view.phase === 'playing') return [this.selectionBar(view), this.deckPanel.element, rules, handCounts(view)];
+    const rules = view.board ? rulesPanel(view.board.layout) : null;
+    if (view.phase === 'playing') {
+      const turns = turnPanel({
+        view,
+        onStartTurns: () => this.connection.act({ type: 'startTurns' }),
+        onPass: () => this.connection.act({ type: 'pass' }),
+      });
+      return [turns, this.selectionBar(view), handCounts(view), this.deckPanel.element, rules];
+    }
     if (isHost) return [this.setupPanel.element];
     return [el('section', { class: 'panel' }, el('p', {}, t.table.waitingForHost)), rules, this.deckPanel.element];
   }
@@ -61,10 +70,21 @@ export class SandboxScreen implements GameScreen {
   private hand(view: TableView): HTMLElement {
     return handPanel({
       view,
-      selectedCardId: this.selection?.from === 'hand' ? this.selection.cardId : null,
-      onSelect: (cardId) => this.select(cardId ? { from: 'hand', cardId } : null),
+      selectedCardIds: this.selection?.from === 'hand' ? this.selection.cardIds : [],
+      sortBy: this.sortBy,
+      onToggle: (cardId) => this.toggleHandCard(cardId),
+      onSortBy: (attribute) => {
+        this.sortBy = attribute;
+        this.select(this.selection);
+      },
       onPlace: (zoneId) => this.moveSelectionTo(zoneId),
     });
+  }
+
+  private toggleHandCard(cardId: string): void {
+    const current = this.selection?.from === 'hand' ? this.selection.cardIds : [];
+    const cardIds = current.includes(cardId) ? current.filter((id) => id !== cardId) : [...current, cardId];
+    this.select(cardIds.length ? { from: 'hand', cardIds } : null);
   }
 
   /** Shown while a board card is selected: what clicking does next, plus flip. */
@@ -88,7 +108,7 @@ export class SandboxScreen implements GameScreen {
 
   private clickBoardCard(cardId: string, zoneId: string): void {
     const selection = this.selection;
-    if (selection?.cardId === cardId) return this.select(null);
+    if (selection?.from === 'board' && selection.cardId === cardId) return this.select(null);
     if (selection && (selection.from === 'hand' || selection.zoneId !== zoneId)) return this.moveSelectionTo(zoneId);
     this.select({ from: 'board', cardId, zoneId });
   }
@@ -98,7 +118,7 @@ export class SandboxScreen implements GameScreen {
     if (!selection) return;
     this.connection.act(
       selection.from === 'hand'
-        ? { type: 'playCard', cardId: selection.cardId, zoneId }
+        ? { type: 'playCards', cardIds: selection.cardIds, zoneId }
         : { type: 'moveCard', cardId: selection.cardId, zoneId },
     );
     this.select(null);
@@ -127,7 +147,7 @@ export class SandboxScreen implements GameScreen {
   private selectionStillExists(view: TableView): boolean {
     const selection = this.selection;
     if (!selection) return true;
-    if (selection.from === 'hand') return view.hand.some((card) => card.id === selection.cardId);
+    if (selection.from === 'hand') return selection.cardIds.every((id) => view.hand.some((card) => card.id === id));
     return view.board?.cards[selection.zoneId]?.some((card) => card.id === selection.cardId) ?? false;
   }
 }

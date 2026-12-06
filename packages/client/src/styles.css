@@ -135,7 +135,7 @@ button.link {
 .table-screen {
   height: 100%;
   display: grid;
-  grid-template: 'viewport side' 1fr 'hand side' auto / 1fr minmax(20rem, 30rem);
+  grid-template: 'viewport side' 1fr 'hand side' auto / minmax(0, 1fr) minmax(20rem, 30rem);
 }
 .table-header {
   display: flex;
@@ -231,6 +231,13 @@ button.link {
 .rules-panel li {
   margin-bottom: 0.4rem;
 }
+.turn-panel.your-turn {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.hand-panel h2 {
+  margin-right: auto;
+}
 .selection-bar {
   border-color: var(--accent);
 }
@@ -270,6 +277,9 @@ textarea {
   padding: 0.5rem;
   font-size: 0.8rem;
   transition: transform 0.1s;
+}
+.hand-card.red {
+  color: #c62828;
 }
 .hand-card strong {
   font-size: 1.1rem;

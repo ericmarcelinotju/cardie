@@ -47,7 +47,7 @@ const COLORS = {
   background: 0x15121c,
 };
 
-export type Selection = { from: 'hand'; cardId: string } | { from: 'board'; cardId: string; zoneId: string };
+export type Selection = { from: 'hand'; cardIds: string[] } | { from: 'board'; cardId: string; zoneId: string };
 
 export interface SceneHandlers {
   onZoneClick(zoneId: string): void;
@@ -298,8 +298,9 @@ function cardOffsets(zone: Zone, cards: BoardCardView[]): { dx: number; dz: numb
 function movingCards(view: TableView, selection: Selection | null): BoardCardView[] {
   if (!selection) return [];
   if (selection.from === 'hand') {
-    const card = view.hand.find((candidate) => candidate.id === selection.cardId);
-    return card ? [{ ...card, faceUp: true, placedBy: view.you }] : [];
+    return view.hand
+      .filter((card) => selection.cardIds.includes(card.id))
+      .map((card) => ({ ...card, faceUp: true, placedBy: view.you }));
   }
   const pile = view.board?.cards[selection.zoneId] ?? [];
   const index = pile.findIndex((card) => card.id === selection.cardId);

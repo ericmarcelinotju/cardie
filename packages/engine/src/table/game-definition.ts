@@ -7,7 +7,7 @@ import { LIMITS } from '../shared/limits';
 export const GameDefinitionSchema = z.object({
   name: z.string().trim().min(1).max(LIMITS.nameLength),
   /** Setup instructions for the host, e.g. how many cards to deal where. */
-  description: z.string().max(LIMITS.cardTextLength).default(''),
+  description: z.string().max(LIMITS.descriptionLength).default(''),
   board: BoardLayoutSchema,
   decks: z.array(DeckDefinitionSchema).max(LIMITS.decksPerTable),
 });

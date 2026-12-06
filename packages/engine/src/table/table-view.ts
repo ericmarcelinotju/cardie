@@ -2,6 +2,7 @@ import type { BoardLayout, ZoneId } from '../board/board-layout';
 import type { PlayerId } from '../board/board';
 import type { CardView } from '../card/card';
 import type { DeckId } from '../deck/deck';
+import type { TurnView } from './turn-order';
 
 export type TablePhase = 'setup' | 'playing';
 
@@ -38,4 +39,7 @@ export interface TableView {
   hand: CardView[];
   decks: DeckView[];
   board: BoardView | null;
+  /** null until the host starts turns (only boards with a turn setup have them). */
+  turns: TurnView | null;
+  winner: PlayerId | null;
 }

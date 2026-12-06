@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AttributeNameSchema, AttributeValueSchema } from '../card/card';
+import { AttributeNameSchema, AttributesSchema, AttributeValueSchema } from '../card/card';
 import { IdSchema } from '../deck/deck-definition';
 import { LIMITS } from '../shared/limits';
 
@@ -23,12 +23,26 @@ export const ConditionSchema = z.discriminatedUnion('check', [
     step: StepSchema,
     sameAttribute: AttributeNameSchema.optional(),
   }),
+  /** Cards played together form one of the board's combinations (any, or one of `names`). */
+  z.object({
+    check: z.literal('combination'),
+    names: z.array(z.string().trim().min(1).max(LIMITS.nameLength)).max(LIMITS.combinationsPerBoard).default([]),
+  }),
+  /** Same-size combination that beats the group it lands on; always true on an empty zone. */
+  z.object({ check: z.literal('beatsCoveredGroup') }),
+  /** The first cards ever put in this zone must include a card with these attributes, e.g. the 3♦. */
+  z.object({ check: z.literal('firstInZoneIncludes'), attributes: AttributesSchema }),
+  /** The first cards ever put in this zone must include the player's lowest card by this attribute. */
+  z.object({ check: z.literal('firstInZoneIncludesLowest'), attribute: AttributeNameSchema }),
 ]);
 export type Condition = z.infer<typeof ConditionSchema>;
+export type ConditionInput = z.input<typeof ConditionSchema>;
 
 export const EffectSchema = z.discriminatedUnion('effect', [
   /** Turns face up the card left on top of the zone the cards came from. */
   z.object({ effect: z.literal('revealSourceTop') }),
+  /** Moves the cards that were already in the zone to another zone, so only the new play shows. */
+  z.object({ effect: z.literal('moveCoveredTo'), toZone: IdSchema }),
   /** When the zone's top `length` cards form a face-up run, moves them to another zone. */
   z.object({
     effect: z.literal('collectRun'),
@@ -40,6 +54,7 @@ export const EffectSchema = z.discriminatedUnion('effect', [
   }),
 ]);
 export type Effect = z.infer<typeof EffectSchema>;
+export type EffectInput = z.input<typeof EffectSchema>;
 
 export const TriggerSchema = z
   .object({

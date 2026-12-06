@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { TagSchema } from '../card/card';
 import { IdSchema } from '../deck/deck-definition';
 import { LIMITS } from '../shared/limits';
+import { CombinationSchema } from '../trigger/combination';
 import { TriggerSchema } from '../trigger/trigger';
+import { TurnConfigSchema } from './turn-config';
 
 const GridCoordinateSchema = z
   .int()
@@ -37,6 +39,8 @@ export const BoardLayoutSchema = z
   .object({
     zones: z.array(ZoneSchema).min(1).max(LIMITS.zonesPerBoard),
     triggers: z.array(TriggerSchema).max(LIMITS.triggersPerBoard).default([]),
+    combinations: z.array(CombinationSchema).max(LIMITS.combinationsPerBoard).default([]),
+    turns: TurnConfigSchema.optional(),
   })
   .superRefine((layout, ctx) => {
     const ids = new Set<string>();
@@ -48,11 +52,20 @@ export const BoardLayoutSchema = z
       ids.add(zone.id);
       cells.add(cell);
     }
+    const combinationNames = new Set(layout.combinations.map((combination) => combination.name));
     for (const trigger of layout.triggers) {
-      const targets = [...trigger.zones, ...trigger.then.flatMap((e) => (e.effect === 'collectRun' ? [e.toZone] : []))];
+      const targets = [...trigger.zones, ...trigger.then.flatMap((e) => ('toZone' in e ? [e.toZone] : []))];
       for (const zoneId of targets.filter((id) => !ids.has(id))) {
         ctx.addIssue({ code: 'custom', message: `trigger "${trigger.name}" names unknown zone "${zoneId}"` });
       }
+      const names = trigger.require.flatMap((c) => (c.check === 'combination' ? c.names : []));
+      for (const name of names.filter((n) => !combinationNames.has(n))) {
+        ctx.addIssue({ code: 'custom', message: `trigger "${trigger.name}" names unknown combination "${name}"` });
+      }
+    }
+    const allPass = layout.turns?.whenAllPass;
+    for (const zoneId of [...(allPass?.clearZones ?? []), ...(allPass ? [allPass.toZone] : [])]) {
+      if (!ids.has(zoneId)) ctx.addIssue({ code: 'custom', message: `turns name unknown zone "${zoneId}"` });
     }
   });
 export type BoardLayout = z.infer<typeof BoardLayoutSchema>;

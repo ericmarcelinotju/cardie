@@ -5,6 +5,7 @@ export const LIMITS = {
   nameLength: 40,
   cardTitleLength: 60,
   cardTextLength: 300,
+  descriptionLength: 800,
   cardBackLength: 30,
   tagsPerCard: 10,
   copiesPerCard: 60,
@@ -16,4 +17,6 @@ export const LIMITS = {
   attributesPerCard: 10,
   triggersPerBoard: 20,
   rulesPerTrigger: 6,
+  combinationsPerBoard: 20,
+  cardsPerPlay: 13,
 } as const;

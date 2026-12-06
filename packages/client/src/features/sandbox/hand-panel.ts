@@ -5,40 +5,50 @@ import { zoneAccepts } from './zone-hints';
 
 export interface HandPanelProps {
   view: TableView;
-  selectedCardId: string | null;
-  onSelect(cardId: string | null): void;
+  selectedCardIds: string[];
+  /** Attribute to sort the hand by, or null for dealt order. */
+  sortBy: string | null;
+  onToggle(cardId: string): void;
+  onSortBy(attribute: string | null): void;
   onPlace(zoneId: string): void;
 }
 
-export function handPanel({ view, selectedCardId, onSelect, onPlace }: HandPanelProps): HTMLElement {
-  const cards = view.hand.map((card) =>
+/** Your hand: select one or more cards, then put them down together. */
+export function handPanel({ view, selectedCardIds, sortBy, onToggle, onSortBy, onPlace }: HandPanelProps): HTMLElement {
+  const selected = new Set(selectedCardIds);
+  const cards = sorted(view.hand, sortBy).map((card) =>
     el(
       'button',
       {
         type: 'button',
-        class: 'hand-card',
-        'aria-pressed': card.id === selectedCardId ? 'true' : 'false',
-        onClick: () => onSelect(card.id === selectedCardId ? null : card.id),
+        class: `hand-card${isRed(card) ? ' red' : ''}`,
+        'aria-pressed': selected.has(card.id) ? 'true' : 'false',
+        onClick: () => onToggle(card.id),
       },
       el('strong', {}, card.face?.title ?? card.back),
       card.face?.text ? el('span', {}, card.face.text) : null,
     ),
   );
-  const selected = view.hand.find((card) => card.id === selectedCardId) ?? null;
+  const first = view.hand.find((card) => selected.has(card.id)) ?? null;
   return el(
     'section',
     { class: 'panel hand-panel', 'aria-labelledby': 'hand-title' },
-    el('h2', { id: 'hand-title' }, `${t.hand.title} (${view.hand.length})`),
+    el(
+      'div',
+      { class: 'row' },
+      el('h2', { id: 'hand-title' }, `${t.hand.title} (${view.hand.length})`),
+      sortPicker(view.hand, sortBy, onSortBy),
+    ),
     view.hand.length === 0 ? el('p', { class: 'muted' }, t.hand.empty) : el('div', { class: 'hand-cards' }, ...cards),
-    selected
-      ? placeControls(view, selected, onPlace)
+    first
+      ? placeControls(view, first, selected.size, onPlace)
       : view.hand.length > 0
         ? el('p', { class: 'muted' }, t.hand.hint)
         : null,
   );
 }
 
-function placeControls(view: TableView, card: CardView, onPlace: (zoneId: string) => void): HTMLElement {
+function placeControls(view: TableView, card: CardView, count: number, onPlace: (zoneId: string) => void): HTMLElement {
   const board = view.board;
   const isHost = view.players.some((p) => p.id === view.you && p.isHost);
   const zones = board?.layout.zones.filter((zone) => zoneAccepts(zone, board, card, isHost)) ?? [];
@@ -55,7 +65,34 @@ function placeControls(view: TableView, card: CardView, onPlace: (zoneId: string
     el(
       'button',
       { type: 'button', class: 'primary', disabled: zones.length === 0, onClick: () => onPlace(select.value) },
-      t.hand.place,
+      t.hand.place(count),
     ),
   );
 }
+
+function sortPicker(hand: CardView[], sortBy: string | null, onSortBy: (attribute: string | null) => void) {
+  const attributes = [...new Set(hand.flatMap((card) => Object.keys(card.face?.attributes ?? {})))];
+  if (attributes.length === 0) return null;
+  return el(
+    'select',
+    {
+      'aria-label': t.hand.sortBy,
+      class: 'sort-picker',
+      onChange: (e: Event) => onSortBy((e.target as HTMLSelectElement).value || null),
+    },
+    el('option', { value: '', selected: sortBy === null }, t.hand.dealtOrder),
+    ...attributes.map((name) => el('option', { value: name, selected: name === sortBy }, `${t.hand.sortBy}: ${name}`)),
+  );
+}
+
+function sorted(hand: CardView[], attribute: string | null): CardView[] {
+  if (!attribute) return hand;
+  const valueOf = (card: CardView) => card.face?.attributes[attribute];
+  return [...hand].sort((a, b) => {
+    const [x, y] = [valueOf(a), valueOf(b)];
+    if (typeof x === 'number' && typeof y === 'number') return x - y;
+    return String(x ?? '').localeCompare(String(y ?? ''));
+  });
+}
+
+const isRed = (card: CardView) => /[♥♦]/.test(card.face?.title ?? '');

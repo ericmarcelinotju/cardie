@@ -1,20 +1,35 @@
-import type { Condition, Effect, Relation, TriggerEvent, TriggerInput } from '@tabletop/engine';
+import type { ConditionInput, EffectInput, Relation, TriggerEvent, TriggerInput } from '@tabletop/engine';
 import { el } from '../../../shared/dom';
 import { t } from '../../../shared/i18n';
+import { formatAttributes } from '../trigger-text';
 import { numberField, selectField, splitList, textField } from './form-fields';
 
 type Step = -1 | 1;
 
-const DEFAULT_CONDITIONS: Record<Condition['check'], Condition> = {
+type Check = ConditionInput['check'];
+type EffectKind = EffectInput['effect'];
+
+const DEFAULT_CONDITIONS: Record<Check, ConditionInput> = {
   compareWithCovered: { check: 'compareWithCovered', attribute: 'rank', relation: 'oneLower' },
   attributeIs: { check: 'attributeIs', attribute: 'rank', value: 13 },
   movedAsRun: { check: 'movedAsRun', attribute: 'rank', step: -1 },
+  combination: { check: 'combination', names: [] },
+  beatsCoveredGroup: { check: 'beatsCoveredGroup' },
+  firstInZoneIncludes: { check: 'firstInZoneIncludes', attributes: { rank: 1 } },
+  firstInZoneIncludesLowest: { check: 'firstInZoneIncludesLowest', attribute: 'rank' },
 };
 
-const defaultEffect = (kind: Effect['effect'], zoneIds: string[]): Effect =>
-  kind === 'revealSourceTop'
-    ? { effect: 'revealSourceTop' }
-    : { effect: 'collectRun', attribute: 'rank', step: -1, length: 13, toZone: zoneIds[0] ?? '' };
+function defaultEffect(kind: EffectKind, zoneIds: string[]): EffectInput {
+  const toZone = zoneIds[0] ?? '';
+  switch (kind) {
+    case 'revealSourceTop':
+      return { effect: 'revealSourceTop' };
+    case 'moveCoveredTo':
+      return { effect: 'moveCoveredTo', toZone };
+    case 'collectRun':
+      return { effect: 'collectRun', attribute: 'rank', step: -1, length: 13, toZone };
+  }
+}
 
 /** Edits the board's triggers: when a card is put on the table or on another card, what must hold and what happens. */
 export function triggerEditor(
@@ -54,7 +69,7 @@ function triggerForm(
     update({ on, require: on === 'onTable' ? conditions.filter((c) => c.check !== 'compareWithCovered') : conditions });
   const checkKinds = Object.fromEntries(
     Object.entries(t.triggers.checks).filter(([kind]) => trigger.on === 'onCard' || kind !== 'compareWithCovered'),
-  ) as Record<Condition['check'], string>;
+  ) as Record<Check, string>;
 
   return el(
     'fieldset',
@@ -92,15 +107,14 @@ function triggerForm(
   );
 }
 
-function conditionFields(condition: Condition, set: (next: Condition) => void): HTMLElement[] {
+function conditionFields(condition: ConditionInput, set: (next: ConditionInput) => void): HTMLElement[] {
   const s = t.setup;
   const label = el('strong', {}, t.triggers.checks[condition.check]);
-  const attribute = textField(condition.attribute, s.attribute, (value) => set({ ...condition, attribute: value }));
   switch (condition.check) {
     case 'compareWithCovered':
       return [
         label,
-        attribute,
+        textField(condition.attribute, s.attribute, (attribute) => set({ ...condition, attribute })),
         selectField<Relation>(condition.relation, s.relation, t.triggers.relations, (relation) =>
           set({ ...condition, relation }),
         ),
@@ -108,33 +122,66 @@ function conditionFields(condition: Condition, set: (next: Condition) => void): 
     case 'attributeIs':
       return [
         label,
-        attribute,
+        textField(condition.attribute, s.attribute, (attribute) => set({ ...condition, attribute })),
         textField(String(condition.value), s.value, (raw) => set({ ...condition, value: parseValue(raw) })),
       ];
     case 'movedAsRun':
       return [
         label,
-        attribute,
+        textField(condition.attribute, s.attribute, (attribute) => set({ ...condition, attribute })),
         stepField(condition.step, (step) => set({ ...condition, step })),
         sameAttributeField(condition, set),
+      ];
+    case 'combination':
+      return [
+        label,
+        textField((condition.names ?? []).join(', '), s.combinationNames, (raw) =>
+          set({ ...condition, names: splitList(raw) }),
+        ),
+      ];
+    case 'beatsCoveredGroup':
+      return [label];
+    case 'firstInZoneIncludesLowest':
+      return [label, textField(condition.attribute, s.attribute, (attribute) => set({ ...condition, attribute }))];
+    case 'firstInZoneIncludes':
+      return [
+        label,
+        textField(formatAttributes(condition.attributes), s.attributes, (raw) =>
+          set({ ...condition, attributes: parseAttributes(raw) }),
+        ),
       ];
   }
 }
 
-function effectFields(effect: Effect, zoneIds: string[], set: (next: Effect) => void): HTMLElement[] {
+function effectFields(effect: EffectInput, zoneIds: string[], set: (next: EffectInput) => void): HTMLElement[] {
   const s = t.setup;
   const label = el('strong', {}, t.triggers.effects[effect.effect]);
-  if (effect.effect === 'revealSourceTop') return [label];
   const zones = Object.fromEntries(zoneIds.map((id) => [id, id]));
-  return [
-    label,
-    textField(effect.attribute, s.attribute, (attribute) => set({ ...effect, attribute })),
-    stepField(effect.step, (step) => set({ ...effect, step })),
-    sameAttributeField(effect, set),
-    numberField(effect.length, s.length, (length) => set({ ...effect, length: length ?? 2 })),
-    selectField(effect.toZone, s.toZone, zones, (toZone) => set({ ...effect, toZone })),
-  ];
+  switch (effect.effect) {
+    case 'revealSourceTop':
+      return [label];
+    case 'moveCoveredTo':
+      return [label, selectField(effect.toZone, s.toZone, zones, (toZone) => set({ ...effect, toZone }))];
+    case 'collectRun':
+      return [
+        label,
+        textField(effect.attribute, s.attribute, (attribute) => set({ ...effect, attribute })),
+        stepField(effect.step, (step) => set({ ...effect, step })),
+        sameAttributeField(effect, set),
+        numberField(effect.length, s.length, (length) => set({ ...effect, length: length ?? 2 })),
+        selectField(effect.toZone, s.toZone, zones, (toZone) => set({ ...effect, toZone })),
+      ];
+  }
 }
+
+/** Reads "rank=3, suit=diamonds" back into { rank: 3, suit: 'diamonds' }. */
+const parseAttributes = (raw: string): Record<string, string | number> =>
+  Object.fromEntries(
+    splitList(raw)
+      .map((pair) => pair.split('=').map((part) => part.trim()))
+      .filter(([name, value]) => name && value)
+      .map(([name, value]) => [name, parseValue(value ?? '')]),
+  );
 
 const stepField = (step: Step, onValue: (step: Step) => void) =>
   selectField(String(step) as '-1' | '1', t.setup.step, t.triggers.steps, (value) => onValue(Number(value) as Step));

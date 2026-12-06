@@ -16,6 +16,6 @@ export const sandbox: GameModule<Table, TableCommand, TableView> = {
   },
   act: (table, actor, command) => executeCommand(table, actor, command),
   viewFor: (table, viewer) => table.viewFor(viewer),
-  outcome: () => null,
+  outcome: (table) => (table.winnerId ? { winners: [table.winnerId] } : null),
   removePlayer: (table, player) => table.removePlayer(player),
 };
