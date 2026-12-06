@@ -12,13 +12,16 @@ export class Deck {
     private readonly cards: Card[],
   ) {}
 
-  static fromDefinition(definition: DeckDefinition): Deck {
-    const cards: Card[] = [];
-    for (const entry of definition.cards) {
-      for (let copy = 0; copy < entry.copies; copy++) {
-        cards.push({ id: `${definition.id}:${cards.length + 1}`, back: entry.back, face: entry.face });
-      }
-    }
+  /** Card ids are a random permutation so an id never reveals which card it is. */
+  static fromDefinition(definition: DeckDefinition, random: RandomSource): Deck {
+    const faces = definition.cards.flatMap((entry) => Array.from({ length: entry.copies }, () => entry));
+    const idNumbers = faces.map((_, index) => index + 1);
+    shuffleInPlace(idNumbers, random);
+    const cards = faces.map((entry, index) => ({
+      id: `${definition.id}:${idNumbers[index]}`,
+      back: entry.back,
+      face: entry.face,
+    }));
     return new Deck(definition.id, definition.name, cards);
   }
 

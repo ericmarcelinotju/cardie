@@ -1,4 +1,5 @@
-import type { TableError } from '@tabletop/engine';
+import type { Condition, Effect, Relation, SessionError, TableError, TriggerEvent } from '@tabletop/engine';
+import type { ServerError } from './network';
 
 /** All user-facing text, so the UI can be translated later. */
 export const t = {
@@ -9,7 +10,20 @@ export const t = {
     create: 'Create table',
     roomCode: 'Room code',
     join: 'Join table',
+    game: 'Game',
     connecting: 'Connecting…',
+  },
+  session: {
+    players: 'Players',
+    start: 'Start game',
+    again: 'Play again',
+    waitingForHost: 'Waiting for the host to start…',
+    playerRange: (min: number, max: number, now: number) =>
+      min === max ? `${min} player${min === 1 ? '' : 's'} · ${now} here` : `${min}–${max} players · ${now} here`,
+    abandoned: (name: string) => `${name} left, so the last game ended.`,
+    youWin: 'You win!',
+    winners: (names: string[]) => `${names.join(', ') || 'Nobody'} won.`,
+    unsupported: (name: string) => `${name} cannot be shown in this client yet.`,
   },
   table: {
     room: 'Room',
@@ -42,8 +56,62 @@ export const t = {
     registered: 'registered',
     customJson: 'Or paste a game definition (JSON)',
     loadJson: 'Load JSON',
-    start: 'Start game',
+    startPlay: 'Start playing',
     boardApplied: 'Board applied',
+    display: 'Display',
+    displays: { stack: 'Stack', fan: 'Fan', cascade: 'Cascade' },
+    triggers: 'Triggers',
+    addTrigger: 'Add trigger',
+    triggerName: 'Name',
+    triggerOn: 'When a card is put',
+    triggerZones: 'In zones (ids, empty = all)',
+    require: 'Only if',
+    then: 'Then',
+    addCondition: 'Add check…',
+    addEffect: 'Add effect…',
+    attribute: 'Attribute',
+    relation: 'Relation',
+    value: 'Value',
+    step: 'Direction',
+    sameAttribute: 'Same attribute (optional)',
+    length: 'Length',
+    toZone: 'To zone',
+    noTriggers: 'No triggers: any move is allowed.',
+  },
+  triggers: {
+    title: 'Rules',
+    events: { onTable: 'on the table (empty zone)', onCard: 'on another card' } satisfies Record<TriggerEvent, string>,
+    eventShort: { onTable: 'Card put on the table', onCard: 'Card put on a card' } satisfies Record<
+      TriggerEvent,
+      string
+    >,
+    relations: {
+      oneLower: 'one lower than',
+      oneHigher: 'one higher than',
+      lower: 'lower than',
+      higher: 'higher than',
+      same: 'the same as',
+      different: 'different from',
+    } satisfies Record<Relation, string>,
+    checks: {
+      compareWithCovered: 'Compare with covered card',
+      attributeIs: 'Attribute equals',
+      movedAsRun: 'Moved cards form a run',
+    } satisfies Record<Condition['check'], string>,
+    effects: {
+      revealSourceTop: 'Reveal the card left behind',
+      collectRun: 'Collect a completed run',
+    } satisfies Record<Effect['effect'], string>,
+    steps: { '-1': 'descending', '1': 'ascending' },
+    anyZone: 'any zone',
+    onlyIf: 'only if',
+    then: 'then',
+  },
+  selection: {
+    hint: 'Click another zone or card to move it there (cards on top move too).',
+    flip: 'Flip',
+    cancel: 'Cancel',
+    selected: (title: string) => `Selected: ${title}`,
   },
   decks: {
     title: 'Decks',
@@ -53,6 +121,9 @@ export const t = {
     count: 'Cards each',
     untilEmpty: 'Until empty',
     to: 'To',
+    toPlayers: 'Players',
+    toZones: 'Zones',
+    faceUp: 'Face up',
     shuffled: (name: string) => `${name} shuffled`,
   },
   hand: {
@@ -62,6 +133,7 @@ export const t = {
     zone: 'Zone',
     place: 'Place card',
     faceDown: 'face down',
+    counts: 'Cards in hand',
   },
   errors: {
     NOT_HOST: 'Only the host can do that.',
@@ -81,10 +153,20 @@ export const t = {
     ZONE_HOST_ONLY: 'Only the host can place cards there.',
     ZONE_FULL: 'That zone is full.',
     ZONE_REJECTS_CARD: 'That zone does not accept this kind of card.',
+    NOT_ALLOWED_TO_MOVE: 'You cannot move a face-down card someone else placed.',
+    SAME_ZONE: 'The card is already in that zone.',
+    RULE_BROKEN: 'A trigger refused that move.',
+    PLAYER_COUNT: 'Not the right number of players for this game.',
+    INVALID_ACTION: 'That action is not valid in this game.',
     INVALID_COMMAND: 'The server rejected an invalid request.',
     CONNECTION: 'Could not reach the game server.',
     DISCONNECTED: 'Disconnected from the table.',
-  } satisfies Record<TableError | 'INVALID_COMMAND' | 'CONNECTION' | 'DISCONNECTED', string>,
+  } satisfies Record<TableError | SessionError | 'INVALID_COMMAND' | 'CONNECTION' | 'DISCONNECTED', string>,
 };
 
 export type ErrorCode = keyof typeof t.errors;
+
+export function errorText({ code, detail }: ServerError): string {
+  if (code === 'RULE_BROKEN' && detail) return `${t.errors.RULE_BROKEN} (${detail})`;
+  return code in t.errors ? t.errors[code as ErrorCode] : code;
+}

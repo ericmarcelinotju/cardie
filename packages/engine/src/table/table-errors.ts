@@ -14,4 +14,6 @@ export type TableError =
   | 'BOARD_NOT_CONFIGURED'
   | 'CARD_NOT_IN_HAND'
   | 'CARD_NOT_ON_BOARD'
-  | 'NOT_ALLOWED_TO_FLIP';
+  | 'NOT_ALLOWED_TO_FLIP'
+  | 'NOT_ALLOWED_TO_MOVE'
+  | 'SAME_ZONE';

@@ -1,18 +1,28 @@
 # Tabletop — online card & board game simulator
 
 A small, generic web tabletop for playtesting card and board games online with friends.
-It currently runs a **simple card game** (standard 52-card deck); Demon King's Journey comes next.
+It runs a free-form **sandbox table** whose rules are written as **triggers** (e.g. one-suit Spider Solitaire as a preset).
+Big Two and Spider also exist as coded rule modules in the engine; their screens come next, then Demon King's Journey.
 Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 
 ## What it does
 
 1. **Decks** — register decks (from a preset or your own JSON) and shuffle them (secure random on the server).
-2. **Deal** — deal a number of cards to each chosen player, or deal until the deck is empty (round-robin).
+2. **Deal** — deal a number of cards to chosen players' hands or onto chosen zones (face up or down), or until
+   the deck is empty (round-robin).
 3. **Hands** — every player sees their own hand; others see only how many cards you hold.
 4. **Board** — before the game starts the host sets up the board's zones (position, capacity, face up/down,
    host-only, accepted card tags). After **Start game** the layout is locked and cards can only go into those zones.
    Face-down cards are visible only to the player who placed them; the host or that player can flip them.
-5. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
+   Cards already on the board can be moved to another zone; the cards on top of them move with them.
+5. **Triggers (rules as data)** — the host adds triggers in board setup. Each fires when a card is put
+   **on the table** (into an empty zone) or **on another card**, in chosen zones:
+   - _Only if_ checks (all must hold or the move is refused, naming the trigger): compare an attribute with the
+     covered card (one lower/higher, lower/higher, same, different), an attribute equals a value, the moved
+     cards form a run.
+   - _Then_ effects: reveal the card left behind, collect a completed run into another zone.
+     Checks read card **attributes** (e.g. `rank`, `suit`, `color`). Dealing fires effects but never refuses.
+6. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
 
 ## Run it
 
@@ -37,17 +47,17 @@ For development with hot reload: `npm run dev` (client on http://localhost:5173,
 Environment variables (server): `PORT` (default 2567), `RECONNECT_SECONDS` (default 60), `CLIENT_DIST`.
 Client: `VITE_SERVER_URL` to point at a server on another host.
 
-## How to play the simple card game
+## How to play
 
-1. Host: **Create table**, share the room code.
-2. Others: enter the code, **Join table**.
-3. Host: keep the _Standard 52 cards_ preset (or edit zones) → **Apply board** → **Register decks** → **Start game**.
-4. Host: **Shuffle**, then **Deal** (e.g. 5 each).
-5. Everyone: select a card in your hand, then click a zone on the table (or pick it from the list) to play it.
-   Click a face-down card to flip it (host or the player who placed it).
+1. Host: pick a game, **Create table**, share the room code. Others: enter the code, **Join table**.
+2. Host: **Start game** in the waiting room.
+3. Host: pick a preset (or edit zones and triggers) → **Apply board** → **Register decks** → **Start playing**.
+4. Host: **Shuffle**, then **Deal** to players or zones.
+5. Everyone: select a card in your hand (or click a card on the table), then click a zone or a card in another
+   zone to put it there. A selected table card can also be flipped (host or the player who placed it).
 
-The engine enforces _table_ rules (who may deal, zone limits, hidden information); the _game's_ rules
-(e.g. "highest card wins") are played socially for now.
+**Spider Solitaire preset:** follow the deal steps shown in setup. Its two triggers enforce "build down by one
+in suit", "only ordered runs move", turn up exposed cards and clear finished King→Ace runs.
 
 ## Custom games (JSON)
 
@@ -75,7 +85,17 @@ In board setup, open _Or paste a game definition (JSON)_:
         "capacity": 1,
         "faceUp": false,
         "placeableBy": "host",
-        "acceptsTags": ["enemy"]
+        "acceptsTags": ["enemy"],
+        "display": "stack"
+      }
+    ],
+    "triggers": [
+      {
+        "name": "Bigger enemies on top",
+        "on": "onCard",
+        "zones": ["play"],
+        "require": [{ "check": "compareWithCovered", "attribute": "tier", "relation": "higher" }],
+        "then": []
       }
     ]
   },
@@ -83,20 +103,29 @@ In board setup, open _Or paste a game definition (JSON)_:
     {
       "id": "main",
       "name": "Main deck",
-      "cards": [{ "back": "Tier I", "face": { "title": "Imp Gang", "text": "3 Imps", "tags": ["enemy"] }, "copies": 3 }]
+      "cards": [
+        {
+          "back": "Tier I",
+          "face": { "title": "Imp Gang", "text": "3 Imps", "tags": ["enemy"], "attributes": { "tier": 1 } },
+          "copies": 3
+        }
+      ]
     }
   ]
 }
 ```
 
-Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. Limits live in
+Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. `display` is `stack`, `fan` (default)
+or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones: []` watches every zone. Limits live in
 `packages/engine/src/shared/limits.ts`.
 
 ## Code layout
 
 ```
 packages/
-  engine/   rules only, no I/O — card, deck, hand, board, table (commands + per-player views)
-  server/   Colyseus room: validates commands, runs the engine, sends each player their view
-  client/   Vite + Three.js — features/lobby, features/board-setup, features/table (3D scene, hand, decks)
+  engine/   rules only, no I/O — card, deck, hand, board, trigger, table; session (lobby/start/outcome) runs any
+            GameModule; games/ = sandbox (the table), big-two, spider
+  server/   Colyseus room: validates commands, runs a GameSession, sends each player their view
+  client/   Vite + Three.js — features/lobby, features/session (header, waiting room),
+            features/sandbox (3D scene, hand, decks, board setup with zone + trigger editors, presets)
 ```

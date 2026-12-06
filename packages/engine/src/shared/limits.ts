@@ -13,4 +13,7 @@ export const LIMITS = {
   zonesPerBoard: 60,
   boardGridSize: 12,
   cardsPerZone: 100,
+  attributesPerCard: 10,
+  triggersPerBoard: 20,
+  rulesPerTrigger: 6,
 } as const;

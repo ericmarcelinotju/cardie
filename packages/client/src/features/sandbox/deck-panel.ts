@@ -1,9 +1,21 @@
-import type { DeckView, TableCommandInput, TableView } from '@tabletop/engine';
+import type { DealTarget, DeckView, TableCommandInput, TableView } from '@tabletop/engine';
 import { el, replaceChildren } from '../../shared/dom';
 import { t } from '../../shared/i18n';
 import { showToast } from '../../shared/toast';
 
 const DEFAULT_DEAL_COUNT = 5;
+
+const checkbox = (label: string, checked: boolean, onValue: (checked: boolean) => void) =>
+  el(
+    'label',
+    { class: 'check' },
+    el('input', {
+      type: 'checkbox',
+      checked,
+      onChange: (e: Event) => onValue((e.target as HTMLInputElement).checked),
+    }),
+    label,
+  );
 
 /** Deck list for everyone; shuffle and deal controls for the host. Keeps its own form state. */
 export class DeckPanel {
@@ -11,6 +23,9 @@ export class DeckPanel {
   private dealCount = DEFAULT_DEAL_COUNT;
   private untilEmpty = false;
   private readonly excludedPlayers = new Set<string>();
+  private target: 'players' | 'zones' = 'players';
+  private readonly chosenZones = new Set<string>();
+  private dealFaceUp = true;
 
   constructor(private readonly send: (command: TableCommandInput) => void) {}
 
@@ -57,27 +72,11 @@ export class DeckPanel {
         count.disabled = this.untilEmpty;
       },
     });
-    const players = view.players.map((player) =>
-      el(
-        'label',
-        { class: 'check' },
-        el('input', {
-          type: 'checkbox',
-          checked: !this.excludedPlayers.has(player.id),
-          onChange: (e: Event) =>
-            (e.target as HTMLInputElement).checked
-              ? this.excludedPlayers.delete(player.id)
-              : this.excludedPlayers.add(player.id),
-        }),
-        player.nickname,
-      ),
-    );
     const deal = () => {
-      const playerIds = view.players.map((p) => p.id).filter((id) => !this.excludedPlayers.has(id));
       const mode = this.untilEmpty
         ? ({ kind: 'untilEmpty' } as const)
         : ({ kind: 'count', count: this.dealCount } as const);
-      this.send({ type: 'deal', request: { deckId: deck.id, playerIds, mode } });
+      this.send({ type: 'deal', request: { deckId: deck.id, to: this.dealTarget(view), mode } });
     };
     return el(
       'fieldset',
@@ -90,8 +89,52 @@ export class DeckPanel {
         count,
         el('label', { class: 'check' }, untilEmpty, t.decks.untilEmpty),
       ),
-      el('div', { class: 'row' }, el('span', {}, t.decks.to), ...players),
+      this.targetPicker(view),
       el('button', { type: 'button', class: 'primary', onClick: deal }, t.decks.deal),
     );
+  }
+
+  /** Deal into hands, or onto zones (e.g. a solitaire tableau) face up or down. */
+  private targetPicker(view: TableView): HTMLElement {
+    const zones = view.board?.layout.zones ?? [];
+    const options =
+      this.target === 'players'
+        ? view.players.map((player) =>
+            checkbox(player.nickname, !this.excludedPlayers.has(player.id), (on) =>
+              on ? this.excludedPlayers.delete(player.id) : this.excludedPlayers.add(player.id),
+            ),
+          )
+        : [
+            ...zones.map((zone) =>
+              checkbox(zone.name, this.chosenZones.has(zone.id), (on) =>
+                on ? this.chosenZones.add(zone.id) : this.chosenZones.delete(zone.id),
+              ),
+            ),
+            checkbox(t.decks.faceUp, this.dealFaceUp, (on) => (this.dealFaceUp = on)),
+          ];
+    const select = el(
+      'select',
+      {
+        'aria-label': t.decks.to,
+        onChange: (e: Event) => {
+          this.target = (e.target as HTMLSelectElement).value as 'players' | 'zones';
+          this.update(view);
+        },
+      },
+      el('option', { value: 'players', selected: this.target === 'players' }, t.decks.toPlayers),
+      el('option', { value: 'zones', selected: this.target === 'zones' }, t.decks.toZones),
+    );
+    return el('div', { class: 'row wrap' }, el('span', {}, t.decks.to), select, ...options);
+  }
+
+  private dealTarget(view: TableView): DealTarget {
+    if (this.target === 'players') {
+      return {
+        kind: 'players',
+        playerIds: view.players.map((p) => p.id).filter((id) => !this.excludedPlayers.has(id)),
+      };
+    }
+    const zoneIds = (view.board?.layout.zones ?? []).map((z) => z.id).filter((id) => this.chosenZones.has(id));
+    return { kind: 'zones', zoneIds, faceUp: this.dealFaceUp };
   }
 }

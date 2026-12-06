@@ -1,6 +1,6 @@
 import { Board, type PlayerId } from '../board/board';
 import type { BoardLayout, ZoneId } from '../board/board-layout';
-import { hideCard, showCard, type CardId } from '../card/card';
+import { hideCard, showCard, type Card, type CardId } from '../card/card';
 import { Deck, type DeckId } from '../deck/deck';
 import type { DeckDefinition } from '../deck/deck-definition';
 import { Hand } from '../hand/hand';
@@ -19,6 +19,7 @@ interface Player {
 }
 
 type TableResult = Result<TableError>;
+type Receiver = (card: Card) => void;
 
 /**
  * A shared play area: players with private hands, face-down decks and a board whose zones
@@ -67,7 +68,7 @@ export class Table {
     if (denied) return denied;
     if (this.decks.has(definition.id)) return fail('DECK_EXISTS');
     if (this.decks.size >= LIMITS.decksPerTable) return fail('TOO_MANY_DECKS');
-    this.decks.set(definition.id, Deck.fromDefinition(definition));
+    this.decks.set(definition.id, Deck.fromDefinition(definition, this.random));
     return ok();
   }
 
@@ -88,21 +89,22 @@ export class Table {
     return ok();
   }
 
-  /** Deals round-robin in the order of `playerIds`; stops early if the deck runs out. */
-  deal(actor: PlayerId, { deckId, playerIds, mode }: DealRequest): TableResult {
+  /** Deals round-robin to players' hands or onto zones; stops early if the deck runs out. */
+  deal(actor: PlayerId, { deckId, to, mode }: DealRequest): TableResult {
     const denied = this.requireHostIn(actor, 'playing');
     if (denied) return denied;
     const deck = this.decks.get(deckId);
     if (!deck) return fail('UNKNOWN_DECK');
     if (deck.size === 0) return fail('DECK_EMPTY');
-    const hands = playerIds.map((id) => this.players.get(id)?.hand);
-    if (hands.some((hand) => !hand)) return fail('UNKNOWN_PLAYER');
+    const receivers =
+      to.kind === 'players' ? this.handReceivers(to.playerIds) : this.zoneReceivers(to.zoneIds, to.faceUp, actor);
+    if (!receivers) return fail(to.kind === 'players' ? 'UNKNOWN_PLAYER' : 'UNKNOWN_ZONE');
 
     const rounds = mode.kind === 'count' ? mode.count : Number.POSITIVE_INFINITY;
     for (let round = 0; round < rounds && deck.size > 0; round++) {
-      for (const hand of hands) {
+      for (const receive of receivers) {
         const card = deck.draw();
-        if (card) hand?.add(card);
+        if (card) receive(card);
       }
     }
     return ok();
@@ -117,18 +119,37 @@ export class Table {
     const card = hand.list().find((candidate) => candidate.id === cardId);
     if (!card) return fail('CARD_NOT_IN_HAND');
 
-    const placement = { card, zoneId, by: actor, byHost: actor === this.hostId };
-    const allowed = board.checkPlacement(placement);
+    const allowed = board.checkPlacement({ cards: [card], zoneId, byHost: actor === this.hostId });
     if (!allowed.ok) return allowed;
     hand.take(cardId);
-    board.place(placement);
+    board.land(zoneId, [{ card, faceUp: board.findZone(zoneId)?.faceUp ?? true, placedBy: actor }], null);
+    return ok();
+  }
+
+  /** Moves a board card, with every card on top of it, to another zone. */
+  moveCard(actor: PlayerId, cardId: CardId, zoneId: ZoneId): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    const board = this.board;
+    const from = board?.locate(cardId);
+    if (!board || !from) return fail('CARD_NOT_ON_BOARD');
+    if (!from.placed.faceUp && from.placed.placedBy !== actor) return fail('NOT_ALLOWED_TO_MOVE');
+    if (from.zoneId === zoneId) return fail('SAME_ZONE');
+
+    const moving = board.cardsIn(from.zoneId).slice(from.index);
+    const allowed = board.checkPlacement({
+      cards: moving.map((placed) => placed.card),
+      zoneId,
+      byHost: actor === this.hostId,
+    });
+    if (!allowed.ok) return allowed;
+    board.land(zoneId, board.takeFrom(from.zoneId, from.index), from.zoneId);
     return ok();
   }
 
   /** Turns a board card over. Only the host or the player who placed it may flip it. */
   flipCard(actor: PlayerId, cardId: CardId): TableResult {
     if (this.phase !== 'playing') return fail('WRONG_PHASE');
-    const placed = this.board?.findCard(cardId);
+    const placed = this.board?.locate(cardId)?.placed;
     if (!placed) return fail('CARD_NOT_ON_BOARD');
     if (actor !== this.hostId && actor !== placed.placedBy) return fail('NOT_ALLOWED_TO_FLIP');
     placed.faceUp = !placed.faceUp;
@@ -170,6 +191,22 @@ export class Table {
       });
     }
     return { layout: board.layout, cards };
+  }
+
+  private handReceivers(playerIds: PlayerId[]): Receiver[] | null {
+    const hands = playerIds.map((id) => this.players.get(id)?.hand);
+    if (hands.some((hand) => !hand)) return null;
+    return hands.map((hand) => (card: Card) => hand?.add(card));
+  }
+
+  /** Deals land like any placement (triggers fire) but skip zone permissions; full zones are skipped. */
+  private zoneReceivers(zoneIds: ZoneId[], faceUp: boolean, dealer: PlayerId): Receiver[] | null {
+    const board = this.board;
+    const zones = zoneIds.map((id) => board?.findZone(id));
+    if (!board || zones.some((zone) => !zone)) return null;
+    return zones.map((zone) => (card: Card) => {
+      if (zone && board.hasRoom(zone, 1)) board.land(zone.id, [{ card, faceUp, placedBy: dealer }], null);
+    });
   }
 
   private requireHost(actor: PlayerId): TableResult | null {

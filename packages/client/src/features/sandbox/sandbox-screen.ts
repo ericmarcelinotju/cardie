@@ -1,0 +1,139 @@
+import type { BoardCardView, SessionView, TableCommandInput, TableView } from '@tabletop/engine';
+import { el, replaceChildren } from '../../shared/dom';
+import { t } from '../../shared/i18n';
+import type { TableConnection } from '../../shared/network';
+import type { GameScreen } from '../session/game-screen';
+import { BoardSetupPanel } from './board-setup/board-setup-panel';
+import { DeckPanel } from './deck-panel';
+import { handCounts } from './hand-counts';
+import { handPanel } from './hand-panel';
+import { rulesPanel } from './rules-panel';
+import { TableScene, type Selection } from './scene/table-scene';
+
+/** Free-form table: the host lays out zones, triggers and decks; players move cards. */
+export class SandboxScreen implements GameScreen {
+  readonly element: HTMLElement;
+  private readonly side = el('aside', { class: 'side' });
+  private readonly handSlot = el('div', { class: 'hand-slot' });
+  private readonly scene: TableScene;
+  private readonly setupPanel: BoardSetupPanel;
+  private readonly deckPanel: DeckPanel;
+  private view: TableView | null = null;
+  private selection: Selection | null = null;
+
+  constructor(private readonly connection: TableConnection) {
+    const send = (command: TableCommandInput) => connection.act(command);
+    this.setupPanel = new BoardSetupPanel(send);
+    this.deckPanel = new DeckPanel(send);
+    const viewport = el('div', { class: 'viewport', 'aria-label': 'Table' });
+    this.element = el('div', { class: 'table-screen' }, viewport, this.side, this.handSlot);
+    this.scene = new TableScene(viewport, {
+      onZoneClick: (zoneId) => this.moveSelectionTo(zoneId),
+      onCardClick: (cardId, zoneId) => this.clickBoardCard(cardId, zoneId),
+    });
+  }
+
+  update(session: SessionView): void {
+    const view = session.state as TableView | null;
+    if (!view) return;
+    this.view = view;
+    if (!this.selectionStillExists(view)) this.selection = null;
+    const isHost = view.players.some((p) => p.id === view.you && p.isHost);
+
+    this.setupPanel.update(view);
+    this.deckPanel.update(view);
+    replaceChildren(this.side, ...this.sidePanels(view, isHost));
+    replaceChildren(this.handSlot, view.phase === 'playing' ? this.hand(view) : null);
+    this.scene.update(view, this.selection);
+  }
+
+  dispose(): void {
+    this.scene.dispose();
+  }
+
+  private sidePanels(view: TableView, isHost: boolean): (HTMLElement | null)[] {
+    const rules = view.board ? rulesPanel(view.board.layout.triggers) : null;
+    if (view.phase === 'playing') return [this.selectionBar(view), this.deckPanel.element, rules, handCounts(view)];
+    if (isHost) return [this.setupPanel.element];
+    return [el('section', { class: 'panel' }, el('p', {}, t.table.waitingForHost)), rules, this.deckPanel.element];
+  }
+
+  private hand(view: TableView): HTMLElement {
+    return handPanel({
+      view,
+      selectedCardId: this.selection?.from === 'hand' ? this.selection.cardId : null,
+      onSelect: (cardId) => this.select(cardId ? { from: 'hand', cardId } : null),
+      onPlace: (zoneId) => this.moveSelectionTo(zoneId),
+    });
+  }
+
+  /** Shown while a board card is selected: what clicking does next, plus flip. */
+  private selectionBar(view: TableView): HTMLElement | null {
+    const selection = this.selection;
+    if (selection?.from !== 'board') return null;
+    const card = findBoardCard(view, selection.cardId);
+    return el(
+      'section',
+      { class: 'panel selection-bar' },
+      el('p', {}, el('strong', {}, t.selection.selected(card?.face?.title ?? card?.back ?? ''))),
+      el('p', { class: 'muted' }, t.selection.hint),
+      el(
+        'div',
+        { class: 'row' },
+        el('button', { type: 'button', onClick: () => this.flip(selection.cardId) }, t.selection.flip),
+        el('button', { type: 'button', onClick: () => this.select(null) }, t.selection.cancel),
+      ),
+    );
+  }
+
+  private clickBoardCard(cardId: string, zoneId: string): void {
+    const selection = this.selection;
+    if (selection?.cardId === cardId) return this.select(null);
+    if (selection && (selection.from === 'hand' || selection.zoneId !== zoneId)) return this.moveSelectionTo(zoneId);
+    this.select({ from: 'board', cardId, zoneId });
+  }
+
+  private moveSelectionTo(zoneId: string): void {
+    const selection = this.selection;
+    if (!selection) return;
+    this.connection.act(
+      selection.from === 'hand'
+        ? { type: 'playCard', cardId: selection.cardId, zoneId }
+        : { type: 'moveCard', cardId: selection.cardId, zoneId },
+    );
+    this.select(null);
+  }
+
+  private flip(cardId: string): void {
+    this.connection.act({ type: 'flipCard', cardId });
+    this.select(null);
+  }
+
+  private select(selection: Selection | null): void {
+    this.selection = selection;
+    const view = this.view;
+    if (!view) return;
+    replaceChildren(
+      this.side,
+      ...this.sidePanels(
+        view,
+        view.players.some((p) => p.id === view.you && p.isHost),
+      ),
+    );
+    replaceChildren(this.handSlot, view.phase === 'playing' ? this.hand(view) : null);
+    this.scene.update(view, selection);
+  }
+
+  private selectionStillExists(view: TableView): boolean {
+    const selection = this.selection;
+    if (!selection) return true;
+    if (selection.from === 'hand') return view.hand.some((card) => card.id === selection.cardId);
+    return view.board?.cards[selection.zoneId]?.some((card) => card.id === selection.cardId) ?? false;
+  }
+}
+
+function findBoardCard(view: TableView, cardId: string): BoardCardView | undefined {
+  return Object.values(view.board?.cards ?? {})
+    .flat()
+    .find((card) => card.id === cardId);
+}

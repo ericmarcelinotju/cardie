@@ -17,6 +17,7 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('startGame') }),
   z.object({ type: z.literal('deal'), request: DealRequestSchema }),
   z.object({ type: z.literal('playCard'), cardId: CardIdSchema, zoneId: IdSchema }),
+  z.object({ type: z.literal('moveCard'), cardId: CardIdSchema, zoneId: IdSchema }),
   z.object({ type: z.literal('flipCard'), cardId: CardIdSchema }),
 ]);
 export type TableCommand = z.infer<typeof TableCommandSchema>;
@@ -36,6 +37,8 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.deal(actor, command.request);
     case 'playCard':
       return table.playCard(actor, command.cardId, command.zoneId);
+    case 'moveCard':
+      return table.moveCard(actor, command.cardId, command.zoneId);
     case 'flipCard':
       return table.flipCard(actor, command.cardId);
   }

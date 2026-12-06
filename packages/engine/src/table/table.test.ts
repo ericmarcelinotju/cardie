@@ -54,7 +54,11 @@ describe('setup', () => {
 describe('dealing', () => {
   it('deals a given number of cards to each player, round-robin', () => {
     const table = playingTable();
-    table.deal(HOST, { deckId: 'main', playerIds: [HOST, GUEST], mode: { kind: 'count', count: 2 } });
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [HOST, GUEST] },
+      mode: { kind: 'count', count: 2 },
+    });
     expect(handOf(table, HOST).map((c) => c.face?.title)).toEqual(['main 10', 'main 8']);
     expect(handOf(table, GUEST)).toHaveLength(2);
     expect(table.viewFor(HOST).decks[0]?.count).toBe(6);
@@ -62,16 +66,26 @@ describe('dealing', () => {
 
   it('stops early when the deck runs out', () => {
     const table = playingTable();
-    table.deal(HOST, { deckId: 'main', playerIds: [HOST], mode: { kind: 'count', count: 50 } });
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [HOST] },
+      mode: { kind: 'count', count: 50 },
+    });
     expect(handOf(table, HOST)).toHaveLength(10);
   });
 
   it('deals until the deck is empty', () => {
     const table = playingTable();
-    table.deal(HOST, { deckId: 'main', playerIds: [HOST, GUEST], mode: { kind: 'untilEmpty' } });
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [HOST, GUEST] },
+      mode: { kind: 'untilEmpty' },
+    });
     expect(handOf(table, HOST)).toHaveLength(5);
     expect(handOf(table, GUEST)).toHaveLength(5);
-    expect(table.deal(HOST, { deckId: 'main', playerIds: [HOST], mode: { kind: 'untilEmpty' } })).toEqual({
+    expect(
+      table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } }),
+    ).toEqual({
       ok: false,
       error: 'DECK_EMPTY',
     });
@@ -79,16 +93,27 @@ describe('dealing', () => {
 
   it('refuses unknown players and non-hosts', () => {
     const table = playingTable();
-    const request = { deckId: 'main', playerIds: ['ghost'], mode: { kind: 'untilEmpty' as const } };
+    const request = {
+      deckId: 'main',
+      to: { kind: 'players' as const, playerIds: ['ghost'] },
+      mode: { kind: 'untilEmpty' as const },
+    };
     expect(table.deal(HOST, request)).toEqual({ ok: false, error: 'UNKNOWN_PLAYER' });
-    expect(table.deal(GUEST, { ...request, playerIds: [GUEST] })).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect(table.deal(GUEST, { ...request, to: { kind: 'players', playerIds: [GUEST] } })).toEqual({
+      ok: false,
+      error: 'NOT_HOST',
+    });
   });
 });
 
 describe('hidden information', () => {
   it('shows your own hand but only the size of other hands', () => {
     const table = playingTable();
-    table.deal(HOST, { deckId: 'main', playerIds: [HOST, GUEST], mode: { kind: 'count', count: 1 } });
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [HOST, GUEST] },
+      mode: { kind: 'count', count: 1 },
+    });
     const guestView = table.viewFor(GUEST);
     expect(guestView.hand[0]?.face).not.toBeNull();
     expect(guestView.players.find((p) => p.id === HOST)?.handCount).toBe(1);
@@ -102,7 +127,7 @@ describe('hidden information', () => {
 
   it('hides face-down board cards from everyone except the player who placed them', () => {
     const table = playingTable([zone({ id: 'room', col: 0, faceUp: false })]);
-    table.deal(HOST, { deckId: 'main', playerIds: [HOST], mode: { kind: 'count', count: 1 } });
+    table.deal(HOST, { deckId: 'main', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'count', count: 1 } });
     const cardId = handOf(table, HOST)[0]?.id ?? '';
     table.playCard(HOST, cardId, 'room');
     expect(table.viewFor(HOST).board?.cards.room?.[0]?.face).not.toBeNull();
@@ -114,7 +139,11 @@ describe('hidden information', () => {
 describe('putting cards on the board', () => {
   function tableWithCardInGuestHand(zones = [zone({ id: 'center', col: 0 })]) {
     const table = playingTable(zones);
-    table.deal(HOST, { deckId: 'main', playerIds: [GUEST], mode: { kind: 'count', count: 2 } });
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [GUEST] },
+      mode: { kind: 'count', count: 2 },
+    });
     const [first, second] = handOf(table, GUEST).map((card) => card.id);
     return { table, first: first ?? '', second: second ?? '' };
   }
@@ -156,7 +185,11 @@ describe('putting cards on the board', () => {
   it('lets only the host or the placer flip a card', () => {
     const table = playingTable([zone({ id: 'room', col: 0, faceUp: false })]);
     table.addPlayer('third', 'Third');
-    table.deal(HOST, { deckId: 'main', playerIds: [GUEST], mode: { kind: 'count', count: 1 } });
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [GUEST] },
+      mode: { kind: 'count', count: 1 },
+    });
     const cardId = handOf(table, GUEST)[0]?.id ?? '';
     table.playCard(GUEST, cardId, 'room');
     expect(table.flipCard('third', cardId)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_FLIP' });
@@ -175,5 +208,41 @@ describe('commands', () => {
     const table = playingTable();
     const command = TableCommandSchema.parse({ type: 'shuffleDeck', deckId: 'main' });
     expect(executeCommand(table, HOST, command)).toEqual({ ok: true });
+  });
+});
+
+describe('dealing onto zones', () => {
+  it('deals round-robin onto zones, face up or down, and refuses unknown zones', () => {
+    const table = playingTable([zone({ id: 'a', col: 0 }), zone({ id: 'b', col: 1 })]);
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'zones', zoneIds: ['a', 'b'], faceUp: false },
+      mode: { kind: 'count', count: 2 },
+    });
+    const board = table.viewFor(GUEST).board;
+    expect(board?.cards.a).toHaveLength(2);
+    expect(board?.cards.b?.every((card) => !card.faceUp && card.face === null)).toBe(true);
+    expect(
+      table.deal(HOST, {
+        deckId: 'main',
+        to: { kind: 'zones', zoneIds: ['x'], faceUp: true },
+        mode: { kind: 'count', count: 1 },
+      }),
+    ).toEqual({ ok: false, error: 'UNKNOWN_ZONE' });
+  });
+});
+
+describe('moving board cards', () => {
+  it('refuses to move another player’s face-down card or to the same zone', () => {
+    const table = playingTable([zone({ id: 'a', col: 0 }), zone({ id: 'b', col: 1 })]);
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'zones', zoneIds: ['a'], faceUp: false },
+      mode: { kind: 'count', count: 1 },
+    });
+    const hidden = table.viewFor(GUEST).board!.cards.a![0]!.id;
+    expect(table.moveCard(GUEST, hidden, 'b')).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_MOVE' });
+    expect(table.moveCard(HOST, hidden, 'a')).toEqual({ ok: false, error: 'SAME_ZONE' });
+    expect(table.moveCard(HOST, hidden, 'b')).toEqual({ ok: true });
   });
 });

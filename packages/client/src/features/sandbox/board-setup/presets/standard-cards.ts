@@ -1,7 +1,5 @@
 import type { GameDefinitionInput } from '@tabletop/engine';
-
-const SUITS = ['♠', '♥', '♦', '♣'];
-const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+import { playingCardDeck, SUITS } from './playing-cards';
 
 export const standardCards: GameDefinitionInput = {
   name: 'Standard 52 cards',
@@ -12,15 +10,7 @@ export const standardCards: GameDefinitionInput = {
       { id: 'face-down', name: 'Face-down pile', col: 3, row: 0, capacity: null, faceUp: false, placeableBy: 'anyone' },
     ],
   },
-  decks: [
-    {
-      id: 'standard',
-      name: 'Standard deck',
-      cards: SUITS.flatMap((suit) =>
-        RANKS.map((rank) => ({ back: 'Playing card', face: { title: `${rank}${suit}` } })),
-      ),
-    },
-  ],
+  decks: [playingCardDeck('standard', 'Standard deck', SUITS)],
 };
 
 export const blankTable: GameDefinitionInput = {

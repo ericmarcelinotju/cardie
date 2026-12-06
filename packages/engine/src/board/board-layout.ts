@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TagSchema } from '../card/card';
 import { IdSchema } from '../deck/deck-definition';
 import { LIMITS } from '../shared/limits';
+import { TriggerSchema } from '../trigger/trigger';
 
 const GridCoordinateSchema = z
   .int()
@@ -10,6 +11,9 @@ const GridCoordinateSchema = z
 
 export const ZonePermissionSchema = z.enum(['anyone', 'host']);
 export type ZonePermission = z.infer<typeof ZonePermissionSchema>;
+
+export const ZoneDisplaySchema = z.enum(['stack', 'fan', 'cascade']);
+export type ZoneDisplay = z.infer<typeof ZoneDisplaySchema>;
 
 export const ZoneSchema = z.object({
   id: IdSchema,
@@ -22,13 +26,18 @@ export const ZoneSchema = z.object({
   placeableBy: ZonePermissionSchema,
   /** Empty = accepts any card; otherwise the card needs at least one of these tags. */
   acceptsTags: z.array(TagSchema).max(LIMITS.tagsPerCard).default([]),
+  /** How the zone's cards are drawn: piled up, spread sideways, or overlapping downwards like solitaire. */
+  display: ZoneDisplaySchema.default('fan'),
 });
 export type Zone = z.infer<typeof ZoneSchema>;
 export type ZoneInput = z.input<typeof ZoneSchema>;
 export type ZoneId = string;
 
 export const BoardLayoutSchema = z
-  .object({ zones: z.array(ZoneSchema).min(1).max(LIMITS.zonesPerBoard) })
+  .object({
+    zones: z.array(ZoneSchema).min(1).max(LIMITS.zonesPerBoard),
+    triggers: z.array(TriggerSchema).max(LIMITS.triggersPerBoard).default([]),
+  })
   .superRefine((layout, ctx) => {
     const ids = new Set<string>();
     const cells = new Set<string>();
@@ -38,6 +47,12 @@ export const BoardLayoutSchema = z
       if (cells.has(cell)) ctx.addIssue({ code: 'custom', message: `two zones share grid cell ${cell}` });
       ids.add(zone.id);
       cells.add(cell);
+    }
+    for (const trigger of layout.triggers) {
+      const targets = [...trigger.zones, ...trigger.then.flatMap((e) => (e.effect === 'collectRun' ? [e.toZone] : []))];
+      for (const zoneId of targets.filter((id) => !ids.has(id))) {
+        ctx.addIssue({ code: 'custom', message: `trigger "${trigger.name}" names unknown zone "${zoneId}"` });
+      }
     }
   });
 export type BoardLayout = z.infer<typeof BoardLayoutSchema>;

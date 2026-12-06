@@ -1,9 +1,13 @@
 import type { Client, Room } from '@colyseus/sdk';
-import type { TableCommandInput, TableView } from '@tabletop/engine';
-import type { ErrorCode } from './i18n';
+import type { GameId, SessionView } from '@tabletop/engine';
 
 const ROOM_NAME = 'table';
 const MESSAGE = { command: 'command', view: 'view', error: 'error' } as const;
+
+export interface ServerError {
+  code: string;
+  detail?: string;
+}
 
 export function serverUrl(): string {
   const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
@@ -21,20 +25,25 @@ export class TableConnection {
     return this.room.roomId;
   }
 
-  onView(listener: (view: TableView) => void): void {
+  onView(listener: (view: SessionView) => void): void {
     this.room.onMessage(MESSAGE.view, listener);
   }
 
-  onError(listener: (code: ErrorCode) => void): void {
-    this.room.onMessage(MESSAGE.error, (message: { code: ErrorCode }) => listener(message.code));
+  onError(listener: (error: ServerError) => void): void {
+    this.room.onMessage(MESSAGE.error, listener);
   }
 
   onClosed(listener: () => void): void {
     this.room.onLeave(listener);
   }
 
-  send(command: TableCommandInput): void {
-    this.room.send(MESSAGE.command, command);
+  start(): void {
+    this.room.send(MESSAGE.command, { type: 'start' });
+  }
+
+  /** Each game screen sends its own action type; the server validates it. */
+  act(action: unknown): void {
+    this.room.send(MESSAGE.command, { type: 'action', action });
   }
 
   async leave(): Promise<void> {
@@ -45,8 +54,8 @@ export class TableConnection {
 export class TableNetwork {
   constructor(private readonly client: Client) {}
 
-  async createTable(nickname: string): Promise<TableConnection> {
-    return new TableConnection(await this.client.create(ROOM_NAME, { nickname }));
+  async createTable(nickname: string, game: GameId): Promise<TableConnection> {
+    return new TableConnection(await this.client.create(ROOM_NAME, { nickname, game }));
   }
 
   async joinTable(code: string, nickname: string): Promise<TableConnection> {

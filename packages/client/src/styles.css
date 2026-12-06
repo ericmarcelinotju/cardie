@@ -107,13 +107,37 @@ button.link {
   width: 8rem;
 }
 
-.table-screen {
+.session-screen {
   height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.session-body {
+  flex: 1;
+  min-height: 0;
+}
+.waiting-room {
+  max-width: 28rem;
+  margin: 3rem auto;
+}
+.notice {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.6rem;
+}
+.outcome:not(:empty) {
+  position: fixed;
+  top: 4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  text-align: center;
+}
+.table-screen {
+  height: 100%;
   display: grid;
-  grid-template: 'header header' auto 'viewport side' 1fr 'hand side' auto / 1fr minmax(20rem, 28rem);
+  grid-template: 'viewport side' 1fr 'hand side' auto / 1fr minmax(20rem, 30rem);
 }
 .table-header {
-  grid-area: header;
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -178,6 +202,37 @@ button.link {
 }
 .zone-editor input.narrow {
   width: 3.2rem;
+}
+.row.wrap {
+  flex-wrap: wrap;
+}
+.trigger {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 0.4rem 0;
+  font-size: 0.85rem;
+}
+.trigger h4 {
+  margin: 0.4rem 0 0.2rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.trigger input:not([type='checkbox']) {
+  width: 7rem;
+}
+.rule {
+  gap: 0.3rem;
+  margin-bottom: 0.2rem;
+}
+.rules-panel ul {
+  padding-left: 1rem;
+  font-size: 0.85rem;
+}
+.rules-panel li {
+  margin-bottom: 0.4rem;
+}
+.selection-bar {
+  border-color: var(--accent);
 }
 .deck-list {
   margin: 0.3rem 0;

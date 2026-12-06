@@ -2,7 +2,7 @@ import { Client } from '@colyseus/sdk';
 import { replaceChildren } from './shared/dom';
 import { serverUrl, TableNetwork, type TableConnection } from './shared/network';
 import { lobbyScreen } from './features/lobby/lobby-screen';
-import { TableScreen } from './features/table/table-screen';
+import { SessionScreen } from './features/session/session-screen';
 
 const root = document.getElementById('app') as HTMLElement;
 const network = new TableNetwork(new Client(serverUrl()));
@@ -12,7 +12,7 @@ function showLobby(): void {
 }
 
 function showTable(connection: TableConnection): void {
-  replaceChildren(root, new TableScreen(connection, showLobby).element);
+  replaceChildren(root, new SessionScreen(connection, showLobby).element);
 }
 
 showLobby();

@@ -1,4 +1,4 @@
-import type { BoardCardView, CardView, DeckView, TableView, Zone } from '@tabletop/engine';
+import type { BoardCardView, DeckView, TableView, Zone } from '@tabletop/engine';
 import {
   AmbientLight,
   BoxGeometry,
@@ -28,11 +28,23 @@ const DROP_HEIGHT = 1.2;
 const DECK_COLUMN = 1.2; // decks sit this many cells left of the board
 const DROP_SPEED = 0.15;
 const CLICK_TOLERANCE_PX = 6;
-const COLORS = { table: 0x2e4a3a, zone: 0x3d5e4b, zoneAccepts: 0x8a7a2e, cardEdge: 0xd9d2bf, background: 0x15121c };
+const CASCADE_STEP = { faceUp: 0.32, faceDown: 0.14 };
+const CASCADE_EXTRA_ROWS = 3; // room below the board for cascading piles to grow into
+const SELECTED_LIFT = 0.08;
+const COLORS = {
+  table: 0x2e4a3a,
+  zone: 0x3d5e4b,
+  zoneAccepts: 0x8a7a2e,
+  cardEdge: 0xd9d2bf,
+  selected: 0x5a4a00,
+  background: 0x15121c,
+};
+
+export type Selection = { from: 'hand'; cardId: string } | { from: 'board'; cardId: string; zoneId: string };
 
 export interface SceneHandlers {
   onZoneClick(zoneId: string): void;
-  onCardClick(cardId: string): void;
+  onCardClick(cardId: string, zoneId: string): void;
 }
 
 type Pickable = Object3D & { userData: { zoneId?: string; cardId?: string } };
@@ -47,6 +59,7 @@ export class TableScene {
   private readonly seenCards = new Set<string>();
   private pickables: Pickable[] = [];
   private fittedLayout = '';
+  private lastFit: { zones: Zone[]; grid: Grid } | null = null;
   private pointerDown = new Vector2();
   private readonly resizeObserver: ResizeObserver;
 
@@ -67,16 +80,19 @@ export class TableScene {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
-  update(view: TableView, selectedCard: CardView | null): void {
+  update(view: TableView, selection: Selection | null): void {
     this.clearContent();
-    const zones = view.board?.layout.zones ?? [];
+    const board = view.board;
+    const zones = board?.layout.zones ?? [];
     const grid = gridOf(zones);
     this.addTable(grid);
     const isHost = view.players.some((p) => p.id === view.you && p.isHost);
+    const moving = movingCards(view, selection);
     for (const zone of zones) {
+      const sourceZone = selection?.from === 'board' && selection.zoneId === zone.id;
       const accepts =
-        selectedCard !== null && view.board !== null && zoneAccepts(zone, view.board, selectedCard, isHost);
-      this.addZone(zone, grid, accepts, view.board?.cards[zone.id] ?? []);
+        moving[0] !== undefined && board !== null && !sourceZone && zoneAccepts(zone, board, moving[0], isHost);
+      this.addZone(zone, grid, accepts, board?.cards[zone.id] ?? [], new Set(moving.map((card) => card.id)));
     }
     view.decks.forEach((deck, index) => this.addDeck(deck, index, grid));
     this.fitCamera(zones, grid);
@@ -107,7 +123,7 @@ export class TableScene {
     this.content.add(table);
   }
 
-  private addZone(zone: Zone, grid: Grid, accepts: boolean, cards: BoardCardView[]): void {
+  private addZone(zone: Zone, grid: Grid, accepts: boolean, cards: BoardCardView[], selected: Set<string>): void {
     const { x, z } = grid.position(zone.col, zone.row);
     const mat = new Mesh(
       new PlaneGeometry(CELL_W - 0.2, CELL_D - 0.5),
@@ -118,17 +134,22 @@ export class TableScene {
     mat.userData = { zoneId: zone.id };
     this.content.add(mat, this.label([zone.name, zoneRules(zone)], x, z - CELL_D / 2 + 0.12, accepts));
     this.pickables.push(mat);
-    cards.forEach((card, index) => this.addCard(card, x + fanOffset(index, cards.length), z, index));
+    const offsets = cardOffsets(zone, cards);
+    cards.forEach((card, index) => {
+      const offset = offsets[index] ?? { dx: 0, dz: 0 };
+      this.addCard(card, zone.id, x + offset.dx, z + offset.dz, index, selected.has(card.id));
+    });
   }
 
-  private addCard(card: BoardCardView, x: number, z: number, stackIndex: number): void {
+  private addCard(card: BoardCardView, zoneId: string, x: number, z: number, stackIndex: number, selected: boolean) {
     const edge = new MeshStandardMaterial({ color: COLORS.cardEdge });
     const top = new MeshStandardMaterial({ map: cardTexture(card, !card.faceUp) });
+    if (selected) top.emissive.setHex(COLORS.selected);
     const mesh = new Mesh(this.cardGeometry, [edge, edge, top, edge, edge, edge]);
-    const restingY = CARD_THICKNESS * (stackIndex + 1);
+    const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
     const isNew = !this.seenCards.has(card.id);
     mesh.position.set(x, isNew ? restingY + DROP_HEIGHT : restingY, z);
-    mesh.userData = { cardId: card.id, restingY };
+    mesh.userData = { cardId: card.id, zoneId, restingY };
     this.seenCards.add(card.id);
     this.content.add(mesh);
     this.pickables.push(mesh);
@@ -156,14 +177,17 @@ export class TableScene {
     return plane;
   }
 
+  /** Frames the whole board for the current viewport shape; skipped while the layout and size are unchanged. */
   private fitCamera(zones: Zone[], grid: Grid): void {
-    const layoutKey = JSON.stringify(zones);
+    this.lastFit = { zones, grid };
+    const layoutKey = JSON.stringify([zones, this.camera.aspect]);
     if (layoutKey === this.fittedLayout) return;
     this.fittedLayout = layoutKey;
     const deckColumnWidth = DECK_COLUMN * CELL_W;
-    const span = Math.max(grid.width + deckColumnWidth + 1, grid.depth * 1.5, 4);
+    const width = grid.width + deckColumnWidth + 1;
+    const span = Math.max((width / this.camera.aspect) * 1.15, grid.depth * 1.2, 4);
     const centerX = -deckColumnWidth / 2;
-    this.camera.position.set(centerX, span * 0.62, span * 0.52);
+    this.camera.position.set(centerX, span * 0.85, span * 0.45);
     this.controls.target.set(centerX, 0, 0);
     this.controls.update();
   }
@@ -187,7 +211,8 @@ export class TableScene {
     const raycaster = new Raycaster();
     raycaster.setFromCamera(pointer, this.camera);
     const hit = raycaster.intersectObjects(this.pickables, false)[0]?.object as Pickable | undefined;
-    if (hit?.userData.cardId) this.handlers.onCardClick(hit.userData.cardId);
+    if (hit?.userData.cardId && hit.userData.zoneId)
+      this.handlers.onCardClick(hit.userData.cardId, hit.userData.zoneId);
     else if (hit?.userData.zoneId) this.handlers.onZoneClick(hit.userData.zoneId);
   }
 
@@ -197,6 +222,7 @@ export class TableScene {
     this.renderer.setSize(clientWidth, clientHeight);
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
+    if (this.lastFit) this.fitCamera(this.lastFit.zones, this.lastFit.grid);
   }
 
   private frame(): void {
@@ -219,7 +245,8 @@ interface Grid {
 
 function gridOf(zones: Zone[]): Grid {
   const cols = Math.max(1, ...zones.map((zone) => zone.col + 1));
-  const rows = Math.max(1, ...zones.map((zone) => zone.row + 1));
+  const zoneRows = Math.max(1, ...zones.map((zone) => zone.row + 1));
+  const rows = zoneRows + (zones.some((zone) => zone.display === 'cascade') ? CASCADE_EXTRA_ROWS : 0);
   return {
     width: cols * CELL_W,
     depth: rows * CELL_D,
@@ -227,9 +254,35 @@ function gridOf(zones: Zone[]): Grid {
   };
 }
 
-function fanOffset(index: number, count: number): number {
-  const spread = Math.min(0.3, 0.9 / Math.max(1, count - 1));
-  return (index - (count - 1) / 2) * spread;
+function cardOffsets(zone: Zone, cards: BoardCardView[]): { dx: number; dz: number }[] {
+  switch (zone.display) {
+    case 'stack':
+      return cards.map(() => ({ dx: 0, dz: 0 }));
+    case 'fan': {
+      const spread = Math.min(0.3, 0.9 / Math.max(1, cards.length - 1));
+      return cards.map((_, index) => ({ dx: (index - (cards.length - 1) / 2) * spread, dz: 0 }));
+    }
+    case 'cascade': {
+      let dz = -CELL_D / 2 + CARD_D / 2 + 0.25;
+      return cards.map((card) => {
+        const offset = { dx: 0, dz };
+        dz += card.faceUp ? CASCADE_STEP.faceUp : CASCADE_STEP.faceDown;
+        return offset;
+      });
+    }
+  }
+}
+
+/** The selected card plus, for a board card, every card on top of it (they move together). */
+function movingCards(view: TableView, selection: Selection | null): BoardCardView[] {
+  if (!selection) return [];
+  if (selection.from === 'hand') {
+    const card = view.hand.find((candidate) => candidate.id === selection.cardId);
+    return card ? [{ ...card, faceUp: true, placedBy: view.you }] : [];
+  }
+  const pile = view.board?.cards[selection.zoneId] ?? [];
+  const index = pile.findIndex((card) => card.id === selection.cardId);
+  return index === -1 ? [] : pile.slice(index);
 }
 
 function zoneRules(zone: Zone): string {

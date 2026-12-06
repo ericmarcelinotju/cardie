@@ -5,12 +5,14 @@ import {
   type GameDefinitionInput,
   type TableCommandInput,
   type TableView,
+  type TriggerInput,
   type ZoneInput,
 } from '@tabletop/engine';
-import { el, replaceChildren } from '../../shared/dom';
-import { t } from '../../shared/i18n';
-import { showToast } from '../../shared/toast';
+import { el, replaceChildren } from '../../../shared/dom';
+import { t } from '../../../shared/i18n';
+import { showToast } from '../../../shared/toast';
 import { PRESETS } from './presets';
+import { triggerEditor } from './trigger-editor';
 import { zoneEditor } from './zone-editor';
 
 type Send = (command: TableCommandInput) => void;
@@ -38,8 +40,15 @@ export class BoardSetupPanel {
       this.element,
       el('h2', { id: 'setup-title' }, t.setup.title),
       this.presetPicker(),
+      this.definition.description ? el('p', { class: 'notice' }, this.definition.description) : null,
       el('h3', {}, t.setup.zones),
-      zoneEditor(this.definition.board.zones, (zones) => this.setZones(zones)),
+      zoneEditor(this.definition.board.zones, (zones) => this.setBoard({ zones })),
+      el('h3', {}, t.setup.triggers),
+      triggerEditor(
+        this.definition.board.triggers ?? [],
+        this.definition.board.zones.map((zone) => zone.id),
+        (triggers) => this.setBoard({ triggers }),
+      ),
       el('button', { type: 'button', class: 'primary', onClick: () => this.applyBoard() }, t.setup.applyBoard),
       el('h3', {}, t.setup.decks),
       this.deckListSlot,
@@ -49,7 +58,7 @@ export class BoardSetupPanel {
       el(
         'button',
         { type: 'button', class: 'primary', onClick: () => this.send({ type: 'startGame' }) },
-        t.setup.start,
+        t.setup.startPlay,
       ),
     );
   }
@@ -110,8 +119,8 @@ export class BoardSetupPanel {
     this.render();
   }
 
-  private setZones(zones: ZoneInput[]): void {
-    this.definition = { ...this.definition, board: { zones } };
+  private setBoard(patch: { zones?: ZoneInput[]; triggers?: TriggerInput[] }): void {
+    this.definition = { ...this.definition, board: { ...this.definition.board, ...patch } };
     this.render();
   }
 

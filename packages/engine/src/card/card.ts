@@ -3,10 +3,25 @@ import { LIMITS } from '../shared/limits';
 
 export const TagSchema = z.string().trim().min(1).max(LIMITS.nameLength);
 
+export const AttributeNameSchema = z
+  .string()
+  .min(1)
+  .max(LIMITS.idLength)
+  .regex(/^[a-z][a-z0-9-]*$/, 'use lowercase letters, digits and dashes');
+export const AttributeValueSchema = z.union([z.number().finite(), z.string().trim().min(1).max(LIMITS.nameLength)]);
+export type AttributeValue = z.infer<typeof AttributeValueSchema>;
+
 export const CardFaceSchema = z.object({
   title: z.string().trim().min(1).max(LIMITS.cardTitleLength),
   text: z.string().max(LIMITS.cardTextLength).default(''),
   tags: z.array(TagSchema).max(LIMITS.tagsPerCard).default([]),
+  /** Values that triggers can compare, e.g. { rank: 7, suit: 'spades' }. */
+  attributes: z
+    .record(AttributeNameSchema, AttributeValueSchema)
+    .refine((attributes) => Object.keys(attributes).length <= LIMITS.attributesPerCard, {
+      message: `at most ${LIMITS.attributesPerCard} attributes per card`,
+    })
+    .default({}),
 });
 export type CardFace = z.infer<typeof CardFaceSchema>;
 
