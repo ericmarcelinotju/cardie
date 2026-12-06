@@ -22,4 +22,5 @@ export type TableError =
   | 'TURNS_NOT_STARTED'
   | 'PASS_NOT_ALLOWED'
   | 'LEADER_MUST_PLAY'
-  | 'GAME_OVER';
+  | 'GAME_OVER'
+  | 'TOO_MANY_IMAGES';

@@ -43,7 +43,9 @@ export function describeEffect(effect: Effect): string {
 export function describeTrigger(trigger: Trigger): string[] {
   const zones = trigger.zones.length ? trigger.zones.join(', ') : t.triggers.anyZone;
   return [
-    `${t.triggers.eventShort[trigger.on]} · ${zones}`,
+    [t.triggers.eventShort[trigger.on], zones, trigger.side === 'shown' ? null : t.triggers.readsSide(trigger.side)]
+      .filter(Boolean)
+      .join(' · '),
     ...trigger.require.map((condition) => `${t.triggers.onlyIf} ${describeCondition(condition)}`),
     ...trigger.then.map((effect) => `${t.triggers.then} ${describeEffect(effect)}`),
   ];

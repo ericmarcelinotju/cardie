@@ -202,3 +202,55 @@ describe('playing groups against the previous group', () => {
     expect(titles(table, 'discard')).toEqual(['2', '2']);
   });
 });
+
+describe('which side a trigger reads', () => {
+  /** Rooms are face down: the back shows a tier, the face hides the monster. */
+  const tieredDeck = DeckDefinitionSchema.parse({
+    id: 'rooms',
+    name: 'Rooms',
+    cards: [
+      { back: { title: 'Tier I', attributes: { tier: 1 } }, face: { title: 'Imp', attributes: { tier: 9 } } },
+      { back: { title: 'Tier II', attributes: { tier: 2 } }, face: { title: 'Ogre', attributes: { tier: 1 } } },
+    ],
+  });
+
+  function roomTable(side: 'shown' | 'front' | 'back') {
+    const table = new Table(firstIndexRandom);
+    table.addPlayer(HOST, 'Host');
+    table.registerDeck(HOST, tieredDeck);
+    table.configureBoard(
+      HOST,
+      BoardLayoutSchema.parse({
+        zones: [zone({ id: 'room', col: 0, faceUp: false })],
+        triggers: [
+          {
+            name: 'Rising tiers',
+            on: 'onCard',
+            side,
+            require: [{ check: 'compareWithCovered', attribute: 'tier', relation: 'higher' }],
+          },
+        ],
+      }),
+    );
+    table.startGame(HOST);
+    table.deal(HOST, { deckId: 'rooms', to: { kind: 'players', playerIds: [HOST] }, mode: { kind: 'untilEmpty' } });
+    const [ogre, imp] = handIds(table);
+    table.playCards(HOST, [imp!], 'room');
+    return { table, ogre: ogre! };
+  }
+
+  it('reads the back of face-down cards when using the shown side', () => {
+    const { table, ogre } = roomTable('shown');
+    expect(table.playCards(HOST, [ogre], 'room')).toEqual({ ok: true });
+  });
+
+  it('can always read the front instead', () => {
+    const { table, ogre } = roomTable('front');
+    expect(table.playCards(HOST, [ogre], 'room')).toMatchObject({ error: 'RULE_BROKEN' });
+  });
+
+  it('can always read the back', () => {
+    const { table, ogre } = roomTable('back');
+    expect(table.playCards(HOST, [ogre], 'room')).toEqual({ ok: true });
+  });
+});

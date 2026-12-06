@@ -1,4 +1,4 @@
-import type { Condition, Effect, Relation, SessionError, TableError, TriggerEvent } from '@tabletop/engine';
+import type { Condition, Effect, Relation, SessionError, SideChoice, TableError, TriggerEvent } from '@tabletop/engine';
 import type { ServerError } from './network';
 
 /** All user-facing text, so the UI can be translated later. */
@@ -79,9 +79,28 @@ export const t = {
     attributes: 'e.g. rank=3, suit=diamonds',
     toZone: 'To zone',
     noTriggers: 'No triggers: any move is allowed.',
+    readsSide: 'Reads',
+    editCards: 'Edit cards',
+    addCard: 'Add card',
+    addDeck: 'Add deck',
+    deckId: 'Deck ID',
+    deckName: 'Deck name',
+    copies: 'Copies',
+    front: 'Front',
+    back: 'Back',
+    cardTitle: 'Title',
+    cardText: 'Text',
+    cardTags: 'Tags (comma separated)',
+    picture: 'Picture',
+    uploadPicture: 'Upload picture',
+    clearPicture: 'Remove picture',
+    pictureFailed: 'That picture could not be read.',
+    editAfterRegister: 'Registered decks keep the cards they were registered with.',
   },
   triggers: {
     title: 'Rules',
+    sides: { shown: 'the side shown', front: 'the front', back: 'the back' } satisfies Record<SideChoice, string>,
+    readsSide: (side: 'front' | 'back') => `reads ${side === 'front' ? 'the front' : 'the back'}, even when hidden`,
     events: { onTable: 'on the table (empty zone)', onCard: 'on another card' } satisfies Record<TriggerEvent, string>,
     eventShort: { onTable: 'Card put on the table', onCard: 'Card put on a card' } satisfies Record<
       TriggerEvent,
@@ -169,6 +188,7 @@ export const t = {
     PLAYER_EXISTS: 'You are already at this table.',
     UNKNOWN_PLAYER: 'That player is not at the table.',
     TOO_MANY_DECKS: 'Too many decks on this table.',
+    TOO_MANY_IMAGES: 'This table has too many card pictures.',
     DECK_EXISTS: 'A deck with that id is already registered.',
     UNKNOWN_DECK: 'That deck does not exist.',
     DECK_EMPTY: 'That deck is empty.',

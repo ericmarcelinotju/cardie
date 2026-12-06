@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Card } from '../card/card';
+import type { Attributes } from '../card/card';
 import { beats, classify, CombinationSchema, type CombinationInput } from './combination';
 
-let nextId = 0;
-const card = (order: number, suit: string): Card => ({
-  id: `c${nextId++}`,
-  back: 'B',
-  face: {
-    title: `${order}${suit}`,
-    text: '',
-    tags: [],
-    attributes: { order, suit, power: order * 4 + 'dchs'.indexOf(suit) },
-  },
-});
+const card = (order: number, suit: string): Attributes => ({ order, suit, power: order * 4 + 'dchs'.indexOf(suit) });
 
 const COMBINATIONS = (
   [
@@ -31,7 +21,7 @@ const COMBINATIONS = (
   ] satisfies CombinationInput[]
 ).map((input) => CombinationSchema.parse(input));
 
-const named = (cards: Card[]) => classify(COMBINATIONS, cards)?.combination.name ?? null;
+const named = (cards: Attributes[]) => classify(COMBINATIONS, cards)?.combination.name ?? null;
 
 describe('combinations', () => {
   it('recognises groups by size, shared values, runs and suits', () => {
@@ -48,7 +38,7 @@ describe('combinations', () => {
   });
 
   it('compares by tier, then by key, and only within the same size', () => {
-    const classified = (cards: Card[]) => classify(COMBINATIONS, cards)!;
+    const classified = (cards: Attributes[]) => classify(COMBINATIONS, cards)!;
     const lowPair = classified([card(4, 'd'), card(4, 'c')]);
     const highPair = classified([card(4, 'h'), card(4, 's')]);
     const straight = classified([card(1, 'd'), card(2, 's'), card(3, 'h'), card(4, 'c'), card(5, 's')]);

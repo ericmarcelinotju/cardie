@@ -11,6 +11,7 @@ import {
 import { el, replaceChildren } from '../../../shared/dom';
 import { t } from '../../../shared/i18n';
 import { showToast } from '../../../shared/toast';
+import { CardEditor } from './card-editor';
 import { PRESETS } from './presets';
 import { triggerEditor } from './trigger-editor';
 import { zoneEditor } from './zone-editor';
@@ -23,6 +24,7 @@ export class BoardSetupPanel {
   private definition: GameDefinitionInput = PRESETS[0]?.load() ?? { name: '', board: { zones: [] }, decks: [] };
   private view: TableView | null = null;
   private readonly deckListSlot = el('div');
+  private readonly cardEditor = new CardEditor((decks) => this.setDecks(decks));
 
   constructor(private readonly send: Send) {
     this.render();
@@ -36,6 +38,7 @@ export class BoardSetupPanel {
 
   private render(): void {
     replaceChildren(this.deckListSlot, this.deckList());
+    this.cardEditor.edit(this.definition.decks);
     replaceChildren(
       this.element,
       el('h2', { id: 'setup-title' }, t.setup.title),
@@ -52,6 +55,8 @@ export class BoardSetupPanel {
       el('button', { type: 'button', class: 'primary', onClick: () => this.applyBoard() }, t.setup.applyBoard),
       el('h3', {}, t.setup.decks),
       this.deckListSlot,
+      el('h4', {}, t.setup.editCards),
+      this.cardEditor.element,
       el('button', { type: 'button', onClick: () => this.registerDecks() }, t.setup.registerDecks),
       this.jsonLoader(),
       el('hr'),
@@ -100,19 +105,22 @@ export class BoardSetupPanel {
 
   private jsonLoader(): HTMLElement {
     const textarea = el('textarea', { id: 'game-json', rows: 12, 'aria-label': t.setup.customJson });
-    textarea.value = JSON.stringify(this.definition, null, 2);
+    const details = el('details', {});
+    // Filled when opened, so it shows card edits made since the panel was drawn.
+    details.addEventListener('toggle', () => {
+      if (details.open) textarea.value = JSON.stringify(this.definition, null, 2);
+    });
     const load = () => {
       const parsed = GameDefinitionSchema.safeParse(safeJson(textarea.value));
       if (!parsed.success) return showToast(firstIssue(parsed.error), 'error');
       this.loadDefinition(parsed.data);
     };
-    return el(
-      'details',
-      {},
+    details.append(
       el('summary', {}, t.setup.customJson),
       textarea,
       el('button', { type: 'button', onClick: load }, t.setup.loadJson),
     );
+    return details;
   }
 
   private loadDefinition(definition: GameDefinitionInput): void {
@@ -123,6 +131,12 @@ export class BoardSetupPanel {
   private setBoard(patch: { zones?: ZoneInput[]; triggers?: TriggerInput[] }): void {
     this.definition = { ...this.definition, board: { ...this.definition.board, ...patch } };
     this.render();
+  }
+
+  /** Card edits redraw only the deck list, keeping the editor's open decks and scroll position. */
+  private setDecks(decks: GameDefinitionInput['decks']): void {
+    this.definition = { ...this.definition, decks };
+    replaceChildren(this.deckListSlot, this.deckList());
   }
 
   private applyBoard(): void {

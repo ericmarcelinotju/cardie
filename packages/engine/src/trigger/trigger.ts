@@ -65,6 +65,8 @@ export const TriggerSchema = z
     /** All must hold, or a player's move is refused. */
     require: z.array(ConditionSchema).max(LIMITS.rulesPerTrigger).default([]),
     then: z.array(EffectSchema).max(LIMITS.rulesPerTrigger).default([]),
+    /** Which side's values the checks read: the side showing (default), or always the front or back. */
+    side: z.enum(['shown', 'front', 'back']).default('shown'),
   })
   .refine((trigger) => trigger.on === 'onCard' || trigger.require.every((c) => c.check !== 'compareWithCovered'), {
     message: 'only onCard triggers can compare with the covered card',

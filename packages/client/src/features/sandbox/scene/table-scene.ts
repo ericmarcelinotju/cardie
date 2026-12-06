@@ -19,6 +19,7 @@ import {
   type Object3D,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { CardImages } from '../../../shared/card-images';
 import { zoneAccepts } from '../zone-hints';
 import { cardTexture, labelTexture } from './card-texture';
 
@@ -73,6 +74,7 @@ export class TableScene {
   constructor(
     private readonly container: HTMLElement,
     private readonly handlers: SceneHandlers,
+    private readonly images: CardImages,
   ) {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     container.append(this.renderer.domElement);
@@ -159,7 +161,7 @@ export class TableScene {
 
   private addCard(card: BoardCardView, zoneId: string, x: number, z: number, stackIndex: number, selected: boolean) {
     const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
-    const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp) });
+    const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp, this.images) });
     if (selected) top.color.setHex(COLORS.selected);
     const mesh = new Mesh(this.cardGeometry, [edge, edge, top, edge, edge, edge]);
     const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
@@ -176,7 +178,11 @@ export class TableScene {
     const height = Math.max(CARD_THICKNESS, deck.count * 0.006);
     const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
     const top = new MeshBasicMaterial({
-      map: cardTexture({ id: deck.id, back: deck.topBack ?? deck.name, face: null }, true),
+      map: cardTexture(
+        { id: deck.id, back: deck.topBack ?? { title: deck.name, text: '', tags: [], attributes: {} }, face: null },
+        true,
+        this.images,
+      ),
     });
     const stack = new Mesh(new BoxGeometry(CARD_W, height, CARD_D), [edge, edge, top, edge, edge, edge]);
     stack.position.set(x, height / 2, z);

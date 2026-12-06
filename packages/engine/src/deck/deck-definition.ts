@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CardFaceSchema } from '../card/card';
+import { CardBackSchema, CardFaceSchema } from '../card/card';
 import { LIMITS } from '../shared/limits';
 
 export const IdSchema = z
@@ -9,7 +9,7 @@ export const IdSchema = z
   .regex(/^[a-z0-9-]+$/, 'use lowercase letters, digits and dashes');
 
 export const DeckCardEntrySchema = z.object({
-  back: z.string().trim().min(1).max(LIMITS.cardBackLength),
+  back: CardBackSchema,
   face: CardFaceSchema,
   copies: z.int().min(1).max(LIMITS.copiesPerCard).default(1),
 });

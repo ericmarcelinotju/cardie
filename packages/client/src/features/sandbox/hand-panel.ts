@@ -1,10 +1,12 @@
 import type { CardView, TableView } from '@tabletop/engine';
+import type { CardImages } from '../../shared/card-images';
 import { el } from '../../shared/dom';
 import { t } from '../../shared/i18n';
 import { zoneAccepts } from './zone-hints';
 
 export interface HandPanelProps {
   view: TableView;
+  images: CardImages;
   selectedCardIds: string[];
   /** Attribute to sort the hand by, or null for dealt order. */
   sortBy: string | null;
@@ -14,7 +16,15 @@ export interface HandPanelProps {
 }
 
 /** Your hand: select one or more cards, then put them down together. */
-export function handPanel({ view, selectedCardIds, sortBy, onToggle, onSortBy, onPlace }: HandPanelProps): HTMLElement {
+export function handPanel({
+  view,
+  images,
+  selectedCardIds,
+  sortBy,
+  onToggle,
+  onSortBy,
+  onPlace,
+}: HandPanelProps): HTMLElement {
   const selected = new Set(selectedCardIds);
   const cards = sorted(view.hand, sortBy).map((card) =>
     el(
@@ -25,8 +35,7 @@ export function handPanel({ view, selectedCardIds, sortBy, onToggle, onSortBy, o
         'aria-pressed': selected.has(card.id) ? 'true' : 'false',
         onClick: () => onToggle(card.id),
       },
-      el('strong', {}, card.face?.title ?? card.back),
-      card.face?.text ? el('span', {}, card.face.text) : null,
+      ...handCardContent(card, images),
     ),
   );
   const first = view.hand.find((card) => selected.has(card.id)) ?? null;
@@ -46,6 +55,16 @@ export function handPanel({ view, selectedCardIds, sortBy, onToggle, onSortBy, o
         ? el('p', { class: 'muted' }, t.hand.hint)
         : null,
   );
+}
+
+function handCardContent(card: CardView, images: CardImages): HTMLElement[] {
+  const side = card.face ?? card.back;
+  const picture = images.source(side.image);
+  return [
+    el('strong', {}, side.title),
+    picture ? el('img', { src: picture, alt: '' }) : null,
+    side.text ? el('span', {}, side.text) : null,
+  ].filter((part): part is HTMLElement => part !== null);
 }
 
 function placeControls(view: TableView, card: CardView, count: number, onPlace: (zoneId: string) => void): HTMLElement {

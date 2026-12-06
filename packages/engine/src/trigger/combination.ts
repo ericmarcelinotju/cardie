@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AttributeNameSchema, type AttributeValue, type Card } from '../card/card';
+import { AttributeNameSchema, type AttributeValue, type Attributes } from '../card/card';
 import { LIMITS } from '../shared/limits';
 
 /**
@@ -30,7 +30,8 @@ export interface Classified {
   key: number;
 }
 
-export function classify(combinations: Combination[], cards: Card[]): Classified | null {
+/** `cards` are the attributes of the side being read, one per card. */
+export function classify(combinations: Combination[], cards: Attributes[]): Classified | null {
   const matches = combinations.filter((combination) => fits(combination, cards));
   const best = matches.sort((a, b) => b.tier - a.tier)[0];
   return best ? { combination: best, key: keyOf(best, cards) } : null;
@@ -43,7 +44,7 @@ export function beats(next: Classified, current: Classified): boolean {
   return next.key > current.key;
 }
 
-function fits(combination: Combination, cards: Card[]): boolean {
+function fits(combination: Combination, cards: Attributes[]): boolean {
   if (cards.length !== combination.size) return false;
   const { sameAttribute, groups, run } = combination;
   if (sameAttribute && new Set(cards.map((card) => valueOf(card, sameAttribute))).size !== 1) return false;
@@ -51,21 +52,21 @@ function fits(combination: Combination, cards: Card[]): boolean {
   return !run || isConsecutive(cards, run);
 }
 
-function keyOf(combination: Combination, cards: Card[]): number {
+function keyOf(combination: Combination, cards: Attributes[]): number {
   const { attribute, from } = combination.key;
   const pool =
     from === 'largestGroup' && combination.groups ? largestGroup(cards, combination.groups.attribute) : cards;
   return Math.max(...pool.map((card) => numberOf(card, attribute)));
 }
 
-function largestGroup(cards: Card[], attribute: string): Card[] {
-  const byValue = new Map<AttributeValue | undefined, Card[]>();
+function largestGroup(cards: Attributes[], attribute: string): Attributes[] {
+  const byValue = new Map<AttributeValue | undefined, Attributes[]>();
   for (const card of cards)
     byValue.set(valueOf(card, attribute), [...(byValue.get(valueOf(card, attribute)) ?? []), card]);
   return [...byValue.values()].sort((a, b) => b.length - a.length)[0] ?? [];
 }
 
-function countsBy(cards: Card[], attribute: string): number[] {
+function countsBy(cards: Attributes[], attribute: string): number[] {
   const counts = new Map<AttributeValue | undefined, number>();
   for (const card of cards) counts.set(valueOf(card, attribute), (counts.get(valueOf(card, attribute)) ?? 0) + 1);
   return [...counts.values()].sort((a, b) => b - a);
@@ -74,15 +75,15 @@ function countsBy(cards: Card[], attribute: string): number[] {
 const sameCounts = (actual: number[], expected: number[]) =>
   actual.length === expected.length && actual.every((count, i) => count === expected[i]);
 
-function isConsecutive(cards: Card[], attribute: string): boolean {
+function isConsecutive(cards: Attributes[], attribute: string): boolean {
   const values = cards.map((card) => valueOf(card, attribute));
   if (values.some((value) => typeof value !== 'number')) return false;
   const sorted = (values as number[]).sort((a, b) => a - b);
   return sorted.every((value, i) => i === 0 || value === (sorted[i - 1] ?? 0) + 1);
 }
 
-const valueOf = (card: Card, attribute: string): AttributeValue | undefined => card.face.attributes[attribute];
-const numberOf = (card: Card, attribute: string): number => {
+const valueOf = (card: Attributes, attribute: string): AttributeValue | undefined => card[attribute];
+const numberOf = (card: Attributes, attribute: string): number => {
   const value = valueOf(card, attribute);
   return typeof value === 'number' ? value : Number.NEGATIVE_INFINITY;
 };

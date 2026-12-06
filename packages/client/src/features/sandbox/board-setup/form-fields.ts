@@ -45,3 +45,16 @@ export const splitList = (raw: string) =>
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+
+/** Reads "rank=3, suit=diamonds" back into { rank: 3, suit: 'diamonds' }. */
+export const parseAttributes = (raw: string): Record<string, string | number> =>
+  Object.fromEntries(
+    splitList(raw)
+      .map((pair) => pair.split('=').map((part) => part.trim()))
+      .filter(([name, value]) => name && value)
+      .map(([name, value]) => [name, parseValue(value ?? '')]),
+  );
+
+/** Numbers stay numbers so they can be compared with "one lower" and friends. */
+export const parseValue = (raw: string): string | number =>
+  raw.trim() !== '' && !Number.isNaN(Number(raw)) ? Number(raw) : raw.trim();

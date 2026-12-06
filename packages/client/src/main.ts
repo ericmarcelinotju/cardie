@@ -1,4 +1,5 @@
 import { Client } from '@colyseus/sdk';
+import { CardImages } from './shared/card-images';
 import { replaceChildren } from './shared/dom';
 import { serverUrl, TableNetwork, type TableConnection } from './shared/network';
 import { lobbyScreen } from './features/lobby/lobby-screen';
@@ -12,7 +13,7 @@ function showLobby(): void {
 }
 
 function showTable(connection: TableConnection): void {
-  replaceChildren(root, new SessionScreen(connection, showLobby).element);
+  replaceChildren(root, new SessionScreen(connection, new CardImages(), showLobby).element);
 }
 
 showLobby();

@@ -1,8 +1,8 @@
-import type { ConditionInput, EffectInput, Relation, TriggerEvent, TriggerInput } from '@tabletop/engine';
+import type { ConditionInput, EffectInput, Relation, SideChoice, TriggerEvent, TriggerInput } from '@tabletop/engine';
 import { el } from '../../../shared/dom';
 import { t } from '../../../shared/i18n';
 import { formatAttributes } from '../trigger-text';
-import { numberField, selectField, splitList, textField } from './form-fields';
+import { numberField, parseAttributes, parseValue, selectField, splitList, textField } from './form-fields';
 
 type Step = -1 | 1;
 
@@ -80,6 +80,8 @@ function triggerForm(
       textField(trigger.name, s.triggerName, (name) => update({ name })),
       el('label', {}, s.triggerOn),
       selectField<TriggerEvent>(trigger.on, s.triggerOn, t.triggers.events, setOn),
+      el('label', {}, s.readsSide),
+      selectField<SideChoice>(trigger.side ?? 'shown', s.readsSide, t.triggers.sides, (side) => update({ side })),
       el('button', { type: 'button', class: 'link', onClick: remove }, s.remove),
     ),
     el(
@@ -174,15 +176,6 @@ function effectFields(effect: EffectInput, zoneIds: string[], set: (next: Effect
   }
 }
 
-/** Reads "rank=3, suit=diamonds" back into { rank: 3, suit: 'diamonds' }. */
-const parseAttributes = (raw: string): Record<string, string | number> =>
-  Object.fromEntries(
-    splitList(raw)
-      .map((pair) => pair.split('=').map((part) => part.trim()))
-      .filter(([name, value]) => name && value)
-      .map(([name, value]) => [name, parseValue(value ?? '')]),
-  );
-
 const stepField = (step: Step, onValue: (step: Step) => void) =>
   selectField(String(step) as '-1' | '1', t.setup.step, t.triggers.steps, (value) => onValue(Number(value) as Step));
 
@@ -212,7 +205,3 @@ function adder<K extends string>(label: string, options: Record<K, string>, onPi
   );
   return select;
 }
-
-/** Numbers stay numbers so they can be compared with "one lower" and friends. */
-const parseValue = (raw: string): string | number =>
-  raw.trim() !== '' && !Number.isNaN(Number(raw)) ? Number(raw) : raw.trim();

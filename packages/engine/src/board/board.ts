@@ -1,7 +1,7 @@
-import type { Card, CardId } from '../card/card';
+import { sideOf, type Card, type CardId } from '../card/card';
 import { fail, ok, type Result } from '../shared/result';
-import type { Effect } from '../trigger/trigger';
-import { brokenTrigger, isRun, isSatisfied, triggersFor, type Landing } from '../trigger/trigger-rules';
+import type { Effect, Trigger } from '../trigger/trigger';
+import { brokenTrigger, isRun, isSatisfied, triggersFor, type Landing, type ShownCard } from '../trigger/trigger-rules';
 import type { BoardLayout, Zone, ZoneId } from './board-layout';
 
 export type PlayerId = string;
@@ -15,8 +15,8 @@ export interface PlacedCard {
 export type PlacementError = 'UNKNOWN_ZONE' | 'ZONE_HOST_ONLY' | 'ZONE_FULL' | 'ZONE_REJECTS_CARD' | 'RULE_BROKEN';
 
 export interface Placement {
-  /** Bottom card first. */
-  cards: Card[];
+  /** Bottom card first, each with the side it will lie on. */
+  cards: ShownCard[];
   zoneId: ZoneId;
   byHost: boolean;
   /** The player's hand, for checks about it; omitted for moves on the board. */
@@ -28,6 +28,7 @@ interface EffectContext {
   sourceZoneId: ZoneId | null;
   /** Cards that were in the zone before this landing. */
   previousCount: number;
+  side: Trigger['side'];
 }
 
 export interface CardLocation {
@@ -57,7 +58,7 @@ export class Board {
     if (!zone) return fail('UNKNOWN_ZONE');
     if (zone.placeableBy === 'host' && !byHost) return fail('ZONE_HOST_ONLY');
     if (!this.hasRoom(zone, cards.length)) return fail('ZONE_FULL');
-    if (!cards.every((card) => acceptsCard(zone, card))) return fail('ZONE_REJECTS_CARD');
+    if (!cards.every((shown) => acceptsCard(zone, shown))) return fail('ZONE_REJECTS_CARD');
     const broken = brokenTrigger(this.layout, this.landing(zoneId, cards, hand));
     return broken ? fail('RULE_BROKEN', broken.name) : ok();
   }
@@ -71,10 +72,7 @@ export class Board {
    * Call checkPlacement first for player moves; deals skip it so a failed requirement only skips effects.
    */
   land(zoneId: ZoneId, cards: PlacedCard[], sourceZoneId: ZoneId | null): void {
-    const landing = this.landing(
-      zoneId,
-      cards.map((placed) => placed.card),
-    );
+    const landing = this.landing(zoneId, cards);
     const previousCount = this.cardsIn(zoneId).length;
     this.cardsByZone.get(zoneId)?.push(...cards);
     this.lastGroup.set(
@@ -84,7 +82,7 @@ export class Board {
     this.landedZones.add(zoneId);
     for (const trigger of triggersFor(this.layout, landing)) {
       if (!isSatisfied(this.layout, trigger, landing)) continue;
-      trigger.then.forEach((effect) => this.apply(effect, { zoneId, sourceZoneId, previousCount }));
+      trigger.then.forEach((effect) => this.apply(effect, { zoneId, sourceZoneId, previousCount, side: trigger.side }));
     }
   }
 
@@ -112,21 +110,22 @@ export class Board {
     return this.layout.zones.find((zone) => zone.id === zoneId);
   }
 
-  private landing(zoneId: ZoneId, cards: Card[], hand: Card[] = []): Landing {
+  private landing(zoneId: ZoneId, cards: ShownCard[], hand: Card[] = []): Landing {
     const inZone = this.cardsIn(zoneId);
     const groupIds = this.lastGroup.get(zoneId) ?? [];
-    const coveredGroup = groupIds.map((id) => inZone.find((placed) => placed.card.id === id)?.card);
+    const coveredGroup = groupIds.map((id) => inZone.find((placed) => placed.card.id === id));
+    const played = new Set(cards.map((shown) => shown.card));
     return {
       zoneId,
       cards,
-      covered: inZone.at(-1)?.card ?? null,
-      coveredGroup: coveredGroup.every((card) => card !== undefined) ? (coveredGroup as Card[]) : [],
+      covered: inZone.at(-1) ?? null,
+      coveredGroup: coveredGroup.every((placed) => placed !== undefined) ? (coveredGroup as ShownCard[]) : [],
       firstInZone: !this.landedZones.has(zoneId),
-      hand: hand.filter((card) => !cards.includes(card)),
+      hand: hand.filter((card) => !played.has(card)),
     };
   }
 
-  private apply(effect: Effect, { zoneId, sourceZoneId, previousCount }: EffectContext): void {
+  private apply(effect: Effect, { zoneId, sourceZoneId, previousCount, side }: EffectContext): void {
     switch (effect.effect) {
       case 'moveCoveredTo': {
         const covered = this.cardsByZone.get(zoneId)?.splice(0, previousCount) ?? [];
@@ -145,7 +144,7 @@ export class Board {
           run.length === effect.length &&
           run.every((placed) => placed.faceUp) &&
           isRun(
-            run.map((placed) => placed.card),
+            run.map((placed) => sideOf(placed.card, placed.faceUp, side).attributes),
             effect.attribute,
             effect.step,
             effect.sameAttribute,
@@ -157,7 +156,8 @@ export class Board {
   }
 }
 
-function acceptsCard(zone: Zone, card: Card): boolean {
+/** Tags are read from the side the card will show in this zone. */
+function acceptsCard(zone: Zone, { card, faceUp }: ShownCard): boolean {
   if (zone.acceptsTags.length === 0) return true;
-  return card.face.tags.some((tag) => zone.acceptsTags.includes(tag));
+  return sideOf(card, faceUp, 'shown').tags.some((tag) => zone.acceptsTags.includes(tag));
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BoardLayoutSchema } from '../board/board-layout';
+import { DeckDefinitionSchema } from '../deck/deck-definition';
 import { Table } from './table';
 import { TableCommandSchema, executeCommand } from './table-command';
 import { GUEST, HOST, firstIndexRandom, layout, numberedDeck, playingTable, zone } from './table.fixtures';
@@ -122,7 +123,12 @@ describe('hidden information', () => {
 
   it('never reveals deck contents, only count and top back', () => {
     const view = playingTable().viewFor(GUEST);
-    expect(view.decks[0]).toEqual({ id: 'main', name: 'main', count: 10, topBack: 'Back' });
+    expect(view.decks[0]).toEqual({
+      id: 'main',
+      name: 'main',
+      count: 10,
+      topBack: expect.objectContaining({ title: 'Back' }),
+    });
   });
 
   it('hides face-down board cards from everyone except the player who placed them', () => {
@@ -132,7 +138,7 @@ describe('hidden information', () => {
     table.playCards(HOST, [cardId], 'room');
     expect(table.viewFor(HOST).board?.cards.room?.[0]?.face).not.toBeNull();
     expect(table.viewFor(GUEST).board?.cards.room?.[0]?.face).toBeNull();
-    expect(table.viewFor(GUEST).board?.cards.room?.[0]?.back).toBe('Back');
+    expect(table.viewFor(GUEST).board?.cards.room?.[0]?.back.title).toBe('Back');
   });
 });
 
@@ -244,5 +250,34 @@ describe('moving board cards', () => {
     expect(table.moveCard(GUEST, hidden, 'b')).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_MOVE' });
     expect(table.moveCard(HOST, hidden, 'a')).toEqual({ ok: false, error: 'SAME_ZONE' });
     expect(table.moveCard(HOST, hidden, 'b')).toEqual({ ok: true });
+  });
+});
+
+describe('card pictures', () => {
+  const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+
+  it('stores each picture once as an asset and refers to it by id', () => {
+    const table = playingTable();
+    const deck = DeckDefinitionSchema.parse({
+      id: 'art',
+      name: 'Art',
+      cards: [
+        { back: { title: 'Back', image: PICTURE }, face: { title: 'A', image: PICTURE }, copies: 2 },
+        { back: 'Back', face: { title: 'B' } },
+      ],
+    });
+    expect(table.registerDeck(HOST, deck)).toEqual({ ok: true });
+    expect(table.imageAssets()).toEqual({ 'asset-1': PICTURE });
+    expect(table.viewFor(GUEST).decks.find((d) => d.id === 'art')?.topBack).toMatchObject({ title: 'Back' });
+  });
+
+  it('only accepts uploaded PNG/JPEG/WebP pictures or https links', () => {
+    const withImage = (image: string) =>
+      DeckDefinitionSchema.safeParse({ id: 'x', name: 'X', cards: [{ back: 'B', face: { title: 'A', image } }] })
+        .success;
+    expect(withImage(PICTURE)).toBe(true);
+    expect(withImage('https://example.com/goblin.png')).toBe(true);
+    expect(withImage('javascript:alert(1)')).toBe(false);
+    expect(withImage('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false);
   });
 });

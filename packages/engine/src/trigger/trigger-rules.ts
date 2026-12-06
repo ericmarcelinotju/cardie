@@ -1,6 +1,12 @@
-import type { AttributeValue, Attributes, Card } from '../card/card';
+import { sideOf, type AttributeValue, type Attributes, type Card } from '../card/card';
 import { beats, classify, type Combination } from './combination';
 import type { Condition, Relation, Trigger, TriggerEvent } from './trigger';
+
+/** A card with the side it lands or lies on; rules read the side their trigger chooses. */
+export interface ShownCard {
+  card: Card;
+  faceUp: boolean;
+}
 
 /**
  * Cards landing in a zone: `cards` bottom first; `covered` is the card they land on, `coveredGroup`
@@ -8,11 +14,11 @@ import type { Condition, Relation, Trigger, TriggerEvent } from './trigger';
  */
 export interface Landing {
   zoneId: string;
-  cards: Card[];
-  covered: Card | null;
-  coveredGroup: Card[];
+  cards: ShownCard[];
+  covered: ShownCard | null;
+  coveredGroup: ShownCard[];
   firstInZone: boolean;
-  /** The player's hand before this play (empty for moves on the board). */
+  /** The player's hand before this play (empty for moves on the board); hands always show the front. */
   hand: Card[];
 }
 
@@ -31,7 +37,8 @@ export function triggersFor({ triggers }: RuleBook, landing: Landing): Trigger[]
 }
 
 export function isSatisfied(rules: RuleBook, trigger: Trigger, landing: Landing): boolean {
-  return trigger.require.every((condition) => holds(rules, condition, landing));
+  const read = (shown: ShownCard) => sideOf(shown.card, shown.faceUp, trigger.side).attributes;
+  return trigger.require.every((condition) => holds(rules, condition, landing, read));
 }
 
 /** The first trigger whose requirements this landing breaks. */
@@ -39,30 +46,31 @@ export function brokenTrigger(rules: RuleBook, landing: Landing): Trigger | unde
   return triggersFor(rules, landing).find((trigger) => !isSatisfied(rules, trigger, landing));
 }
 
-export function isRun(cards: Card[], attribute: string, step: 1 | -1, sameAttribute?: string): boolean {
+export function isRun(cards: Attributes[], attribute: string, step: 1 | -1, sameAttribute?: string): boolean {
   return cards.every((card, i) => {
     const previous = cards[i - 1];
     if (!previous) return true;
-    const sameGroup = !sameAttribute || valueOf(card, sameAttribute) === valueOf(previous, sameAttribute);
-    return (
-      sameGroup &&
-      relates(valueOf(card, attribute), valueOf(previous, attribute), step === -1 ? 'oneLower' : 'oneHigher')
-    );
+    const sameGroup = !sameAttribute || card[sameAttribute] === previous[sameAttribute];
+    return sameGroup && relates(card[attribute], previous[attribute], step === -1 ? 'oneLower' : 'oneHigher');
   });
 }
 
-function holds(rules: RuleBook, condition: Condition, landing: Landing): boolean {
-  const { cards, covered, coveredGroup, firstInZone } = landing;
+function holds(
+  rules: RuleBook,
+  condition: Condition,
+  landing: Landing,
+  read: (shown: ShownCard) => Attributes,
+): boolean {
+  const cards = landing.cards.map(read);
   const placed = cards[0];
   if (!placed) return false;
   switch (condition.check) {
-    case 'compareWithCovered':
-      return (
-        covered !== null &&
-        relates(valueOf(placed, condition.attribute), valueOf(covered, condition.attribute), condition.relation)
-      );
+    case 'compareWithCovered': {
+      const covered = landing.covered && read(landing.covered);
+      return !!covered && relates(placed[condition.attribute], covered[condition.attribute], condition.relation);
+    }
     case 'attributeIs':
-      return valueOf(placed, condition.attribute) === condition.value;
+      return placed[condition.attribute] === condition.value;
     case 'movedAsRun':
       return isRun(cards, condition.attribute, condition.step, condition.sameAttribute);
     case 'combination': {
@@ -70,29 +78,30 @@ function holds(rules: RuleBook, condition: Condition, landing: Landing): boolean
       return played !== null && (condition.names.length === 0 || condition.names.includes(played.combination.name));
     }
     case 'beatsCoveredGroup': {
-      if (coveredGroup.length === 0) return true;
+      if (landing.coveredGroup.length === 0) return true;
       const played = classify(rules.combinations, cards);
-      const current = classify(rules.combinations, coveredGroup);
+      const current = classify(rules.combinations, landing.coveredGroup.map(read));
       return played !== null && current !== null && beats(played, current);
     }
     case 'firstInZoneIncludes':
-      return !firstInZone || cards.some((card) => hasAttributes(card, condition.attributes));
+      return !landing.firstInZone || cards.some((card) => hasAttributes(card, condition.attributes));
     case 'firstInZoneIncludesLowest': {
-      const lowest = lowestBy([...landing.hand, ...cards], condition.attribute);
-      return !firstInZone || !lowest || cards.includes(lowest);
+      const placedCards = landing.cards.map((shown) => shown.card);
+      const lowest = lowestBy([...landing.hand, ...placedCards], condition.attribute);
+      return !landing.firstInZone || !lowest || placedCards.includes(lowest);
     }
   }
 }
 
+/** Lowest by the card's front, as seen in hands. */
 export function lowestBy(cards: Card[], attribute: string): Card | undefined {
-  const numbered = cards.filter((card) => typeof valueOf(card, attribute) === 'number');
-  return numbered.sort((a, b) => (valueOf(a, attribute) as number) - (valueOf(b, attribute) as number))[0];
+  const numberOf = (card: Card) => card.face.attributes[attribute];
+  const numbered = cards.filter((card) => typeof numberOf(card) === 'number');
+  return numbered.sort((a, b) => (numberOf(a) as number) - (numberOf(b) as number))[0];
 }
 
-export const hasAttributes = (card: Card, attributes: Attributes): boolean =>
-  Object.entries(attributes).every(([name, value]) => card.face.attributes[name] === value);
-
-const valueOf = (card: Card, attribute: string): AttributeValue | undefined => card.face.attributes[attribute];
+export const hasAttributes = (values: Attributes, wanted: Attributes): boolean =>
+  Object.entries(wanted).every(([name, value]) => values[name] === value);
 
 /** Is `value` in `relation` to `other`? Missing values never match. */
 function relates(value: AttributeValue | undefined, other: AttributeValue | undefined, relation: Relation): boolean {

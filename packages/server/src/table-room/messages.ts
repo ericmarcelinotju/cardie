@@ -18,7 +18,11 @@ export const MESSAGE = {
   command: 'command',
   view: 'view',
   error: 'error',
+  assets: 'assets',
 } as const;
+
+/** Pictures the player has not received yet, by asset id. */
+export type AssetsMessage = Record<string, string>;
 
 export type ViewMessage = SessionView;
 /** A rule or session error code from the engine, or INVALID_COMMAND for malformed messages. */

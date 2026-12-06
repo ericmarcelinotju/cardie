@@ -1,6 +1,6 @@
 import { Board, type PlayerId } from '../board/board';
 import type { BoardLayout, ZoneId } from '../board/board-layout';
-import { hideCard, showCard, type Card, type CardId } from '../card/card';
+import { hideCard, showCard, type Card, type CardId, type CardSide } from '../card/card';
 import { Deck, type DeckId } from '../deck/deck';
 import type { DeckDefinition } from '../deck/deck-definition';
 import { Hand } from '../hand/hand';
@@ -11,6 +11,7 @@ import type { DealRequest } from './deal-request';
 import type { TableError } from './table-errors';
 import type { BoardCardView, BoardView, TablePhase, TableView } from './table-view';
 import { TurnOrder } from './turn-order';
+import { AssetStore } from './asset-store';
 import type { TurnConfig } from '../board/turn-config';
 import { hasAttributes, lowestBy } from '../trigger/trigger-rules';
 
@@ -36,6 +37,7 @@ export class Table {
   private board: Board | null = null;
   private turns: TurnOrder | null = null;
   private winner: PlayerId | null = null;
+  private readonly assets = new AssetStore();
 
   constructor(private readonly random: RandomSource) {}
 
@@ -74,7 +76,9 @@ export class Table {
     if (denied) return denied;
     if (this.decks.has(definition.id)) return fail('DECK_EXISTS');
     if (this.decks.size >= LIMITS.decksPerTable) return fail('TOO_MANY_DECKS');
-    this.decks.set(definition.id, Deck.fromDefinition(definition, this.random));
+    const stored = this.storeImages(definition);
+    if (!stored) return fail('TOO_MANY_IMAGES');
+    this.decks.set(definition.id, Deck.fromDefinition(stored, this.random));
     return ok();
   }
 
@@ -129,20 +133,17 @@ export class Table {
     if (new Set(cardIds).size !== cardIds.length || cards.some((card) => !card)) return fail('CARD_NOT_IN_HAND');
     const group = cards as Card[];
 
+    const faceUp = board.findZone(zoneId)?.faceUp ?? true;
+    const placed = group.map((card) => ({ card, faceUp, placedBy: actor }));
     const allowed = board.checkPlacement({
-      cards: group,
+      cards: placed,
       zoneId,
       byHost: actor === this.hostId,
       hand: [...hand.list()],
     });
     if (!allowed.ok) return allowed;
     group.forEach((card) => hand.take(card.id));
-    const faceUp = board.findZone(zoneId)?.faceUp ?? true;
-    board.land(
-      zoneId,
-      group.map((card) => ({ card, faceUp, placedBy: actor })),
-      null,
-    );
+    board.land(zoneId, placed, null);
     this.afterPlay(actor);
     return ok();
   }
@@ -173,6 +174,11 @@ export class Table {
     return ok();
   }
 
+  /** Every registered picture by asset id; card sides refer to these ids. */
+  imageAssets(): Record<string, string> {
+    return this.assets.all();
+  }
+
   get winnerId(): PlayerId | null {
     return this.winner;
   }
@@ -190,7 +196,7 @@ export class Table {
 
     const moving = board.cardsIn(from.zoneId).slice(from.index);
     const allowed = board.checkPlacement({
-      cards: moving.map((placed) => placed.card),
+      cards: [...moving],
       zoneId,
       byHost: actor === this.hostId,
     });
@@ -249,6 +255,19 @@ export class Table {
     return { layout: board.layout, cards };
   }
 
+  /** Swaps each side's picture for an asset id; null when the table cannot hold more pictures. */
+  private storeImages(definition: DeckDefinition): DeckDefinition | null {
+    let full = false;
+    const store = (side: CardSide): CardSide => {
+      if (!side.image) return side;
+      const id = this.assets.add(side.image);
+      if (id === null) full = true;
+      return { ...side, image: id ?? undefined };
+    };
+    const cards = definition.cards.map((entry) => ({ ...entry, face: store(entry.face), back: store(entry.back) }));
+    return full ? null : { ...definition, cards };
+  }
+
   private handReceivers(playerIds: PlayerId[]): Receiver[] | null {
     const hands = playerIds.map((id) => this.players.get(id)?.hand);
     if (hands.some((hand) => !hand)) return null;
@@ -271,7 +290,8 @@ export class Table {
       case 'host':
         return undefined;
       case 'holding':
-        return players.find((p) => p.hand.list().some((card) => hasAttributes(card, rule.attributes)))?.id;
+        return players.find((p) => p.hand.list().some((card) => hasAttributes(card.face.attributes, rule.attributes)))
+          ?.id;
       case 'lowest': {
         const lowest = lowestBy(
           players.flatMap((p) => p.hand.list()),

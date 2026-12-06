@@ -7,6 +7,9 @@ export const LIMITS = {
   cardTextLength: 300,
   descriptionLength: 800,
   cardBackLength: 30,
+  /** An uploaded picture as a data URL; the client shrinks uploads well below this. */
+  imageLength: 200_000,
+  imagesPerTable: 300,
   tagsPerCard: 10,
   copiesPerCard: 60,
   cardsPerDeck: 500,

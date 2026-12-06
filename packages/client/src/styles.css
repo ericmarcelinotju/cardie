@@ -308,3 +308,34 @@ textarea {
 .toast-error {
   border-color: var(--error);
 }
+
+.card-editor .deck-cards {
+  margin: 0.5rem 0;
+}
+.card-entry {
+  margin: 0.5rem 0;
+  border: 1px solid #d8d4e0;
+  border-radius: 6px;
+}
+.card-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+}
+.card-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.picture-field img,
+.hand-card img {
+  display: block;
+  max-width: 100%;
+  max-height: 6rem;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.picture-field input[type='file'] {
+  max-width: 100%;
+}

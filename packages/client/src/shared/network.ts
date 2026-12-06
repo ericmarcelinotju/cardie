@@ -2,7 +2,7 @@ import type { Client, Room } from '@colyseus/sdk';
 import type { GameId, SessionView } from '@tabletop/engine';
 
 const ROOM_NAME = 'table';
-const MESSAGE = { command: 'command', view: 'view', error: 'error' } as const;
+const MESSAGE = { command: 'command', view: 'view', error: 'error', assets: 'assets' } as const;
 
 export interface ServerError {
   code: string;
@@ -27,6 +27,11 @@ export class TableConnection {
 
   onView(listener: (view: SessionView) => void): void {
     this.room.onMessage(MESSAGE.view, listener);
+  }
+
+  /** Card pictures, each sent once and before the first view that uses it. */
+  onAssets(listener: (assets: Record<string, string>) => void): void {
+    this.room.onMessage(MESSAGE.assets, listener);
   }
 
   onError(listener: (error: ServerError) => void): void {

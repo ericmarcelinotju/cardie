@@ -30,7 +30,12 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 7. **Turns** — seat order once the host clicks _Start turns_; the first player is the host, the holder of a given
    card, or the holder of the lowest card. Pass (the leader must play); when everyone else passes, chosen zones are
    cleared and the last player leads; optionally the first to empty their hand wins.
-8. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
+8. **Two-sided cards** — every card has a **front** and a **back**, each with a title, text, tags, attributes and an
+   optional picture. Each trigger chooses which side its checks read: the side **shown** (default), the **front**
+   or the **back** (e.g. a tier printed on the back, even while the card lies face up). In board setup the host edits
+   every card under _Edit cards_ and can upload a picture for either side (resized in the browser to a small JPEG).
+   Pictures are sent to each player once, not with every update.
+9. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
 
 ## Run it
 
@@ -52,7 +57,8 @@ For development with hot reload: `npm run dev` (client on http://localhost:5173,
 | `npm run typecheck` | TypeScript checks for all packages                |
 | `npm run lint`      | ESLint + Prettier check (`npm run format` to fix) |
 
-Environment variables (server): `PORT` (default 2567), `RECONNECT_SECONDS` (default 60), `CLIENT_DIST`.
+Environment variables (server): `PORT` (default 2567), `RECONNECT_SECONDS` (default 60), `CLIENT_DIST`,
+`MAX_MESSAGE_BYTES` (largest message a client may send, default 8 MB; decks with pictures need room).
 Client: `VITE_SERVER_URL` to point at a server on another host.
 
 ## How to play
@@ -105,6 +111,7 @@ In board setup, open _Or paste a game definition (JSON)_:
         "name": "Bigger enemies on top",
         "on": "onCard",
         "zones": ["play"],
+        "side": "back",
         "require": [{ "check": "compareWithCovered", "attribute": "tier", "relation": "higher" }],
         "then": []
       }
@@ -116,8 +123,8 @@ In board setup, open _Or paste a game definition (JSON)_:
       "name": "Main deck",
       "cards": [
         {
-          "back": "Tier I",
-          "face": { "title": "Imp Gang", "text": "3 Imps", "tags": ["enemy"], "attributes": { "tier": 1 } },
+          "back": { "title": "Tier I", "attributes": { "tier": 1 } },
+          "face": { "title": "Imp Gang", "text": "3 Imps", "tags": ["enemy"], "image": "https://example.com/imp.png" },
           "copies": 3
         }
       ]
@@ -128,7 +135,9 @@ In board setup, open _Or paste a game definition (JSON)_:
 
 The setup panel's JSON box always shows the current definition, so combinations and turns can be edited there.
 See `features/sandbox/board-setup/presets/big-two.ts` for a full example. Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. `display` is `stack`, `fan` (default)
-or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones: []` watches every zone. Limits live in
+or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones: []` watches every zone;
+`side` is `shown` (default), `front` or `back`. A `back` may be just a title string. A picture (`image`) is a PNG/JPEG/WebP
+data URL or an `https` address. Limits live in
 `packages/engine/src/shared/limits.ts`.
 
 ## Code layout

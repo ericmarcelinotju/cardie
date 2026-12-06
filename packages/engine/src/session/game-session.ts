@@ -51,6 +51,10 @@ export class GameSession {
     return command.type === 'start' ? this.start(actor) : this.act(actor, command.action);
   }
 
+  assets(): Record<string, string> {
+    return this.phase === 'lobby' || !this.game.assets ? {} : this.game.assets(this.state);
+  }
+
   viewFor(viewer: PlayerId): SessionView {
     const hostId = this.seats[0]?.id;
     return {

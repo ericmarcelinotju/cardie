@@ -1,6 +1,7 @@
 import type { BoardCardView, SessionView, TableCommandInput, TableView } from '@tabletop/engine';
 import { el, replaceChildren } from '../../shared/dom';
 import { t } from '../../shared/i18n';
+import type { CardImages } from '../../shared/card-images';
 import type { TableConnection } from '../../shared/network';
 import type { GameScreen } from '../session/game-screen';
 import { BoardSetupPanel } from './board-setup/board-setup-panel';
@@ -22,17 +23,26 @@ export class SandboxScreen implements GameScreen {
   private view: TableView | null = null;
   private selection: Selection | null = null;
   private sortBy: string | null = null;
+  private readonly stopImageUpdates: () => void;
 
-  constructor(private readonly connection: TableConnection) {
+  constructor(
+    private readonly connection: TableConnection,
+    private readonly images: CardImages,
+  ) {
     const send = (command: TableCommandInput) => connection.act(command);
     this.setupPanel = new BoardSetupPanel(send);
     this.deckPanel = new DeckPanel(send);
     const viewport = el('div', { class: 'viewport', 'aria-label': 'Table' });
     this.element = el('div', { class: 'table-screen' }, viewport, this.side, this.handSlot);
-    this.scene = new TableScene(viewport, {
-      onZoneClick: (zoneId) => this.moveSelectionTo(zoneId),
-      onCardClick: (cardId, zoneId) => this.clickBoardCard(cardId, zoneId),
-    });
+    this.scene = new TableScene(
+      viewport,
+      {
+        onZoneClick: (zoneId) => this.moveSelectionTo(zoneId),
+        onCardClick: (cardId, zoneId) => this.clickBoardCard(cardId, zoneId),
+      },
+      images,
+    );
+    this.stopImageUpdates = images.onLoad(() => this.redrawScene());
   }
 
   update(session: SessionView): void {
@@ -50,7 +60,12 @@ export class SandboxScreen implements GameScreen {
   }
 
   dispose(): void {
+    this.stopImageUpdates();
     this.scene.dispose();
+  }
+
+  private redrawScene(): void {
+    if (this.view) this.scene.update(this.view, this.selection);
   }
 
   private sidePanels(view: TableView, isHost: boolean): (HTMLElement | null)[] {
@@ -70,6 +85,7 @@ export class SandboxScreen implements GameScreen {
   private hand(view: TableView): HTMLElement {
     return handPanel({
       view,
+      images: this.images,
       selectedCardIds: this.selection?.from === 'hand' ? this.selection.cardIds : [],
       sortBy: this.sortBy,
       onToggle: (cardId) => this.toggleHandCard(cardId),
@@ -95,7 +111,7 @@ export class SandboxScreen implements GameScreen {
     return el(
       'section',
       { class: 'panel selection-bar' },
-      el('p', {}, el('strong', {}, t.selection.selected(card?.face?.title ?? card?.back ?? ''))),
+      el('p', {}, el('strong', {}, t.selection.selected(card?.face?.title ?? card?.back.title ?? ''))),
       el('p', { class: 'muted' }, t.selection.hint),
       el(
         'div',

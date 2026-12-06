@@ -103,6 +103,33 @@ describe('sandbox table room', () => {
   });
 });
 
+describe('card pictures', () => {
+  it('sends each picture once, separately from views', async () => {
+    const sdk = new SdkClient(`ws://localhost:${PORT}`);
+    const host = player<TableView>(await sdk.create(ROOM_NAME, { nickname: 'Host' }));
+    const guest = player<TableView>(await sdk.joinById(host.room.roomId, { nickname: 'Guest' }));
+    const pictures: Record<string, string>[] = [];
+    guest.room.onMessage(MESSAGE.assets, (assets: Record<string, string>) => pictures.push(assets));
+    await guest.viewWhere((view) => view.players.length === 2);
+
+    const picture = 'data:image/png;base64,iVBORw0KGgo=';
+    host.start();
+    host.act({ type: 'configureBoard', layout: board });
+    host.act({
+      type: 'registerDeck',
+      deck: { id: 'art', name: 'Art', cards: [{ back: 'B', face: { title: 'A', image: picture } }] },
+    });
+    const registered = await guest.viewWhere((view) => (view.state?.decks.length ?? 0) > 0);
+    host.act({ type: 'shuffleDeck', deckId: 'art' });
+    await guest.viewWhere((view) => view !== registered);
+
+    expect(pictures).toEqual([{ 'asset-1': picture }]);
+    expect(JSON.stringify(registered)).not.toContain('base64');
+    await guest.room.leave();
+    await host.room.leave();
+  });
+});
+
 describe('game choice and joining', () => {
   it('locks the table once the game is playing', async () => {
     const sdk = new SdkClient(`ws://localhost:${PORT}`);

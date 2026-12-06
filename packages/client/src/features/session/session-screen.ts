@@ -1,6 +1,7 @@
 import type { SessionView } from '@tabletop/engine';
 import { el, replaceChildren } from '../../shared/dom';
 import { errorText, t } from '../../shared/i18n';
+import type { CardImages } from '../../shared/card-images';
 import type { TableConnection } from '../../shared/network';
 import { showToast } from '../../shared/toast';
 import { GAME_SCREENS } from '../game-screens';
@@ -17,9 +18,11 @@ export class SessionScreen {
 
   constructor(
     private readonly connection: TableConnection,
+    private readonly images: CardImages,
     private readonly onLeave: () => void,
   ) {
     this.element = el('div', { class: 'session-screen' }, this.header, this.body, this.banner);
+    connection.onAssets((assets) => images.add(assets));
     connection.onView((view) => this.render(view));
     connection.onError((error) => showToast(errorText(error), 'error'));
     connection.onClosed(() => {
@@ -45,7 +48,7 @@ export class SessionScreen {
         replaceChildren(this.body, el('p', { class: 'panel' }, t.session.unsupported(view.game.name)));
         return;
       }
-      this.game = create(this.connection);
+      this.game = create(this.connection, this.images);
       replaceChildren(this.body, this.game.element);
     }
     this.game.update(view);

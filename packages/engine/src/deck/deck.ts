@@ -1,4 +1,4 @@
-import type { Card } from '../card/card';
+import type { Card, CardSide } from '../card/card';
 import { shuffleInPlace, type RandomSource } from '../shared/random';
 import type { DeckDefinition } from './deck-definition';
 
@@ -29,7 +29,7 @@ export class Deck {
     return this.cards.length;
   }
 
-  get topBack(): string | null {
+  get topBack(): CardSide | null {
     return this.cards.at(-1)?.back ?? null;
   }
 

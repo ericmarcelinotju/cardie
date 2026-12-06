@@ -1,6 +1,13 @@
 import { GAMES, GameSession, SessionCommandSchema, type RandomSource } from '@tabletop/engine';
 import { Room, ServerError, type Client } from 'colyseus';
-import { CreateOptionsSchema, JoinOptionsSchema, MESSAGE, type ErrorMessage, type ViewMessage } from './messages';
+import {
+  CreateOptionsSchema,
+  JoinOptionsSchema,
+  MESSAGE,
+  type AssetsMessage,
+  type ErrorMessage,
+  type ViewMessage,
+} from './messages';
 import { releaseRoomCode, reserveRoomCode } from './room-code';
 
 export interface TableRoomDeps {
@@ -16,6 +23,7 @@ export function createTableRoom({ random, reconnectSeconds }: TableRoomDeps) {
   return class TableRoom extends Room {
     override maxMessagesPerSecond = MAX_MESSAGES_PER_SECOND;
     private session!: GameSession;
+    private readonly sentAssets = new Map<string, Set<string>>();
 
     override async onCreate(options: unknown) {
       const parsed = CreateOptionsSchema.safeParse(options);
@@ -43,11 +51,13 @@ export function createTableRoom({ random, reconnectSeconds }: TableRoomDeps) {
 
     override onReconnect(client: Client) {
       this.session.setConnected(client.sessionId, true);
+      this.sentAssets.delete(client.sessionId);
       this.broadcastViews();
     }
 
     override onLeave(client: Client) {
       this.session.leave(client.sessionId);
+      this.sentAssets.delete(client.sessionId);
       this.broadcastViews();
     }
 
@@ -69,9 +79,15 @@ export function createTableRoom({ random, reconnectSeconds }: TableRoomDeps) {
       this.broadcastViews();
     }
 
-    /** Each player receives only what they are allowed to see. */
+    /** Each player receives only what they are allowed to see; new pictures go first so views can use them. */
     private broadcastViews() {
+      const assets = Object.entries(this.session.assets());
       for (const client of this.clients) {
+        const sent = this.sentAssets.get(client.sessionId) ?? new Set<string>();
+        const fresh = assets.filter(([id]) => !sent.has(id));
+        if (fresh.length) client.send(MESSAGE.assets, Object.fromEntries(fresh) satisfies AssetsMessage);
+        fresh.forEach(([id]) => sent.add(id));
+        this.sentAssets.set(client.sessionId, sent);
         client.send(MESSAGE.view, this.session.viewFor(client.sessionId) satisfies ViewMessage);
       }
     }

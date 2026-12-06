@@ -27,6 +27,8 @@ export interface GameModule<State, Action, View> {
   act(state: State, actor: PlayerId, action: Action): Result<string>;
   viewFor(state: State, viewer: PlayerId): View;
   outcome(state: State): Outcome | null;
+  /** Public pictures by id, sent to each player once; views refer to them by id. */
+  assets?(state: State): Record<string, string>;
   /** Games without this end when a player leaves mid-game. */
   removePlayer?(state: State, player: PlayerId): void;
 }
