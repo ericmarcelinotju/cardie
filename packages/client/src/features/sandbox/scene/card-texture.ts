@@ -20,7 +20,7 @@ export function cardTexture(card: CardView, faceDown: boolean): CanvasTexture {
 export function labelTexture(lines: string[], highlight: boolean): CanvasTexture {
   const canvas = createCanvas(512, 128);
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-  ctx.fillStyle = highlight ? '#f5c451' : '#e8e2d0';
+  ctx.fillStyle = highlight ? '#a86b00' : '#555555';
   ctx.font = 'bold 44px system-ui, sans-serif';
   ctx.textAlign = 'center';
   lines.forEach((line, i) => ctx.fillText(line, 256, 52 + i * 46, 500));
@@ -29,44 +29,50 @@ export function labelTexture(lines: string[], highlight: boolean): CanvasTexture
   return texture;
 }
 
+/** Plain white card: corner title, big centred title (or body text), thin grey border. */
 function drawFace(card: CardView, faceDown: boolean): HTMLCanvasElement {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-  ctx.fillStyle = faceDown ? '#cfc6b0' : '#fbf6e9';
+  ctx.fillStyle = faceDown ? '#e4e4e4' : '#ffffff';
   roundRect(ctx, 0, 0, WIDTH, HEIGHT, 18);
-  ctx.fillStyle = isRedSuit(card.face?.title) ? '#b3261e' : '#1d1b20';
-  ctx.font = 'bold 40px system-ui, sans-serif';
-  ctx.fillText(card.face?.title ?? '', 18, 56, WIDTH - 36);
+  outline(ctx, '#9a9a9a');
+  const title = card.face?.title ?? '';
+  ctx.fillStyle = isRedSuit(title) ? '#c62828' : '#222222';
+  ctx.font = 'bold 48px system-ui, sans-serif';
+  ctx.fillText(title, 20, 60, WIDTH - 40);
+  ctx.textAlign = 'center';
   if (card.face?.text) {
-    ctx.font = '22px system-ui, sans-serif';
-    wrap(ctx, card.face.text, 18, 100, WIDTH - 36, 28);
+    ctx.font = '24px system-ui, sans-serif';
+    wrap(ctx, card.face.text, WIDTH / 2, 130, WIDTH - 40, 30);
   } else {
-    ctx.font = 'bold 96px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(card.face?.title ?? '', WIDTH / 2, HEIGHT / 2 + 34, WIDTH - 36);
-    ctx.textAlign = 'start';
-  }
-  if (card.face?.tags.length) {
-    ctx.fillStyle = '#6b5e3c';
-    ctx.font = 'italic 20px system-ui, sans-serif';
-    ctx.fillText(card.face.tags.join(' · '), 18, HEIGHT - 20, WIDTH - 36);
+    ctx.font = 'bold 88px system-ui, sans-serif';
+    ctx.fillText(title, WIDTH / 2, HEIGHT / 2 + 50, WIDTH - 40);
   }
   return canvas;
 }
 
+/** Solid back with a thin inset line and its label. */
 function drawBack(back: string): HTMLCanvasElement {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-  ctx.fillStyle = '#3b2d5c';
+  ctx.fillStyle = '#3f5f8a';
   roundRect(ctx, 0, 0, WIDTH, HEIGHT, 18);
-  ctx.strokeStyle = '#c9a646';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(16, 16, WIDTH - 32, HEIGHT - 32);
-  ctx.fillStyle = '#e8d9a8';
-  ctx.font = 'bold 30px system-ui, sans-serif';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(18, 18, WIDTH - 36, HEIGHT - 36);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '26px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  wrap(ctx, back, WIDTH / 2, HEIGHT / 2, WIDTH - 60, 34);
+  wrap(ctx, back, WIDTH / 2, HEIGHT / 2, WIDTH - 70, 30);
   return canvas;
+}
+
+function outline(ctx: CanvasRenderingContext2D, color: string) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(2, 2, WIDTH - 4, HEIGHT - 4, 16);
+  ctx.stroke();
 }
 
 const isRedSuit = (title = '') => /[♥♦]/.test(title);

@@ -1,16 +1,19 @@
 import type { BoardCardView, DeckView, TableView, Zone } from '@tabletop/engine';
 import {
-  AmbientLight,
   BoxGeometry,
   Color,
-  DirectionalLight,
+  EdgesGeometry,
   Group,
+  LineBasicMaterial,
+  LineSegments,
+  MOUSE,
   Mesh,
-  MeshStandardMaterial,
+  MeshBasicMaterial,
   PerspectiveCamera,
   PlaneGeometry,
   Raycaster,
   Scene,
+  TOUCH,
   Vector2,
   WebGLRenderer,
   type Object3D,
@@ -31,12 +34,16 @@ const CLICK_TOLERANCE_PX = 6;
 const CASCADE_STEP = { faceUp: 0.32, faceDown: 0.14 };
 const CASCADE_EXTRA_ROWS = 3; // room below the board for cascading piles to grow into
 const SELECTED_LIFT = 0.08;
+const FIT_MARGIN = 1.06;
+const TABLE_BORDER = 0.15;
 const COLORS = {
-  table: 0x2e4a3a,
-  zone: 0x3d5e4b,
-  zoneAccepts: 0x8a7a2e,
-  cardEdge: 0xd9d2bf,
-  selected: 0x5a4a00,
+  table: 0xffffff,
+  tableBorder: 0x3a3a3a,
+  zone: 0xf2f2f2,
+  zoneOutline: 0xb5b5b5,
+  zoneAccepts: 0xfff2c2,
+  cardEdge: 0xcfcfcf,
+  selected: 0xffe08a,
   background: 0x15121c,
 };
 
@@ -70,9 +77,13 @@ export class TableScene {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     container.append(this.renderer.domElement);
     this.scene.background = new Color(COLORS.background);
-    this.scene.add(new AmbientLight(0xffffff, 1.6), this.keyLight(), this.content);
+    this.scene.add(this.content);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.maxPolarAngle = Math.PI / 2.3;
+    // Top-down view: dragging pans the table, the wheel zooms; no tilting.
+    this.controls.enableRotate = false;
+    this.controls.screenSpacePanning = false;
+    this.controls.mouseButtons.LEFT = MOUSE.PAN;
+    this.controls.touches.ONE = TOUCH.PAN;
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.pointerDown.set(e.clientX, e.clientY));
     this.renderer.domElement.addEventListener('pointerup', (e) => this.handleClick(e));
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -107,31 +118,36 @@ export class TableScene {
     this.renderer.domElement.remove();
   }
 
-  private keyLight(): DirectionalLight {
-    const light = new DirectionalLight(0xfff1d6, 1.4);
-    light.position.set(3, 8, 5);
-    return light;
-  }
-
   private addTable(grid: Grid): void {
-    const table = new Mesh(
-      new PlaneGeometry(grid.width + DECK_COLUMN * CELL_W + 2, grid.depth + 3),
-      new MeshStandardMaterial({ color: COLORS.table }),
+    const { width, depth } = tableSize(grid);
+    const flat = (w: number, d: number, color: number, y: number) => {
+      const plane = new Mesh(new PlaneGeometry(w, d), new MeshBasicMaterial({ color }));
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(-(DECK_COLUMN * CELL_W) / 2, y, 0);
+      return plane;
+    };
+    this.content.add(
+      flat(width + TABLE_BORDER * 2, depth + TABLE_BORDER * 2, COLORS.tableBorder, -0.02),
+      flat(width, depth, COLORS.table, -0.01),
     );
-    table.rotation.x = -Math.PI / 2;
-    table.position.set(-(DECK_COLUMN * CELL_W) / 2, -0.01, 0);
-    this.content.add(table);
   }
 
   private addZone(zone: Zone, grid: Grid, accepts: boolean, cards: BoardCardView[], selected: Set<string>): void {
     const { x, z } = grid.position(zone.col, zone.row);
     const mat = new Mesh(
       new PlaneGeometry(CELL_W - 0.2, CELL_D - 0.5),
-      new MeshStandardMaterial({ color: accepts ? COLORS.zoneAccepts : COLORS.zone }),
+      new MeshBasicMaterial({ color: accepts ? COLORS.zoneAccepts : COLORS.zone }),
     );
     mat.rotation.x = -Math.PI / 2;
     mat.position.set(x, 0, z);
     mat.userData = { zoneId: zone.id };
+    const outline = new LineSegments(
+      new EdgesGeometry(mat.geometry),
+      new LineBasicMaterial({ color: COLORS.zoneOutline }),
+    );
+    outline.rotation.x = -Math.PI / 2;
+    outline.position.set(x, 0.001, z);
+    this.content.add(outline);
     this.content.add(mat, this.label([zone.name, zoneRules(zone)], x, z - CELL_D / 2 + 0.12, accepts));
     this.pickables.push(mat);
     const offsets = cardOffsets(zone, cards);
@@ -142,9 +158,9 @@ export class TableScene {
   }
 
   private addCard(card: BoardCardView, zoneId: string, x: number, z: number, stackIndex: number, selected: boolean) {
-    const edge = new MeshStandardMaterial({ color: COLORS.cardEdge });
-    const top = new MeshStandardMaterial({ map: cardTexture(card, !card.faceUp) });
-    if (selected) top.emissive.setHex(COLORS.selected);
+    const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
+    const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp) });
+    if (selected) top.color.setHex(COLORS.selected);
     const mesh = new Mesh(this.cardGeometry, [edge, edge, top, edge, edge, edge]);
     const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
     const isNew = !this.seenCards.has(card.id);
@@ -158,8 +174,8 @@ export class TableScene {
   private addDeck(deck: DeckView, index: number, grid: Grid): void {
     const { x, z } = grid.position(-DECK_COLUMN, index);
     const height = Math.max(CARD_THICKNESS, deck.count * 0.006);
-    const edge = new MeshStandardMaterial({ color: COLORS.cardEdge });
-    const top = new MeshStandardMaterial({
+    const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
+    const top = new MeshBasicMaterial({
       map: cardTexture({ id: deck.id, back: deck.topBack ?? deck.name, face: null }, true),
     });
     const stack = new Mesh(new BoxGeometry(CARD_W, height, CARD_D), [edge, edge, top, edge, edge, edge]);
@@ -170,7 +186,7 @@ export class TableScene {
   private label(lines: string[], x: number, z: number, highlight: boolean): Mesh {
     const plane = new Mesh(
       new PlaneGeometry(1.5, 0.375),
-      new MeshStandardMaterial({ map: labelTexture(lines, highlight), transparent: true }),
+      new MeshBasicMaterial({ map: labelTexture(lines, highlight), transparent: true }),
     );
     plane.rotation.x = -Math.PI / 2;
     plane.position.set(x, 0.005, z);
@@ -183,11 +199,12 @@ export class TableScene {
     const layoutKey = JSON.stringify([zones, this.camera.aspect]);
     if (layoutKey === this.fittedLayout) return;
     this.fittedLayout = layoutKey;
-    const deckColumnWidth = DECK_COLUMN * CELL_W;
-    const width = grid.width + deckColumnWidth + 1;
-    const span = Math.max((width / this.camera.aspect) * 1.15, grid.depth * 1.2, 4);
-    const centerX = -deckColumnWidth / 2;
-    this.camera.position.set(centerX, span * 0.85, span * 0.45);
+    const { width, depth } = tableSize(grid);
+    const halfFov = Math.tan(((this.camera.fov / 2) * Math.PI) / 180);
+    const height = (Math.max(depth / 2, width / 2 / this.camera.aspect) / halfFov) * FIT_MARGIN;
+    const centerX = -(DECK_COLUMN * CELL_W) / 2;
+    // A tiny z offset keeps OrbitControls from flipping when looking straight down.
+    this.camera.position.set(centerX, height, 0.001);
     this.controls.target.set(centerX, 0, 0);
     this.controls.update();
   }
@@ -235,6 +252,10 @@ export class TableScene {
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }
+}
+
+function tableSize(grid: Grid): { width: number; depth: number } {
+  return { width: grid.width + DECK_COLUMN * CELL_W + 0.6, depth: grid.depth + 0.6 };
 }
 
 interface Grid {

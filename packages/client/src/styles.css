@@ -263,8 +263,9 @@ textarea {
   flex-direction: column;
   gap: 0.3rem;
   text-align: left;
-  background: #fbf6e9;
-  color: #1d1b20;
+  background: #ffffff;
+  color: #222222;
+  border: 2px solid #9a9a9a;
   border-radius: 8px;
   padding: 0.5rem;
   font-size: 0.8rem;
