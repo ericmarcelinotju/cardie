@@ -1,0 +1,96 @@
+import type { TableView } from '@tabletop/engine';
+import { Client as SdkClient, type Room as SdkRoom } from '@colyseus/sdk';
+import { Server } from 'colyseus';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MESSAGE, ROOM_NAME, type ErrorMessage } from './messages';
+import { createTableRoom } from './table-room';
+
+const PORT = 40_000 + Math.floor(Math.random() * 10_000);
+const firstIndexRandom = { int: () => 0 };
+
+let server: Server;
+
+beforeAll(async () => {
+  server = new Server({ gracefullyShutdown: false });
+  server.define(ROOM_NAME, createTableRoom({ random: firstIndexRandom, reconnectSeconds: 0 }));
+  await server.listen(PORT);
+});
+
+afterAll(async () => {
+  await server.gracefullyShutdown(false);
+});
+
+/** Wraps a connected room so tests can await the next view or error. */
+function player(room: SdkRoom) {
+  let viewWaiters: { matches: (view: TableView) => boolean; resolve: (view: TableView) => void }[] = [];
+  const errorWaiters: ((error: ErrorMessage) => void)[] = [];
+  room.onMessage(MESSAGE.view, (view: TableView) => {
+    viewWaiters.filter((waiter) => waiter.matches(view)).forEach((waiter) => waiter.resolve(view));
+    viewWaiters = viewWaiters.filter((waiter) => !waiter.matches(view));
+  });
+  room.onMessage(MESSAGE.error, (error: ErrorMessage) => errorWaiters.splice(0).forEach((resolve) => resolve(error)));
+  return {
+    room,
+    send: (command: unknown) => room.send(MESSAGE.command, command),
+    viewWhere: (matches: (view: TableView) => boolean) =>
+      new Promise<TableView>((resolve) => viewWaiters.push({ matches, resolve })),
+    nextError: () => new Promise<ErrorMessage>((resolve) => errorWaiters.push(resolve)),
+  };
+}
+
+const board = {
+  zones: [{ id: 'center', name: 'Center', col: 0, row: 0, capacity: null, faceUp: true, placeableBy: 'anyone' }],
+};
+const deck = { id: 'main', name: 'Main', cards: [{ back: 'Back', face: { title: 'Secret card' }, copies: 4 }] };
+
+describe('online table room', () => {
+  it('lets a guest join by room code and keeps each hand private', async () => {
+    const sdk = new SdkClient(`ws://localhost:${PORT}`);
+    const host = player(await sdk.create(ROOM_NAME, { nickname: 'Host' }));
+    expect(host.room.roomId).toMatch(/^[A-Z2-9]{5}$/);
+
+    const guest = player(await sdk.joinById(host.room.roomId, { nickname: 'Guest' }));
+    const seated = await guest.viewWhere((view) => view.players.length === 2);
+    expect(seated.players.map((p) => p.nickname)).toEqual(['Host', 'Guest']);
+
+    host.send({ type: 'configureBoard', layout: board });
+    host.send({ type: 'registerDeck', deck });
+    host.send({ type: 'startGame' });
+    const hostDealt = host.viewWhere((view) => view.hand.length > 0);
+    const guestDealt = guest.viewWhere((view) => view.players.some((p) => p.handCount > 0));
+    host.send({
+      type: 'deal',
+      request: { deckId: 'main', playerIds: [host.room.sessionId], mode: { kind: 'count', count: 2 } },
+    });
+    const [hostView, guestView] = await Promise.all([hostDealt, guestDealt]);
+
+    expect(hostView.hand.map((card) => card.face?.title)).toEqual(['Secret card', 'Secret card']);
+    expect(guestView.players.find((p) => p.isHost)?.handCount).toBe(2);
+    expect(JSON.stringify(guestView)).not.toContain('Secret card');
+
+    await guest.room.leave();
+    await host.room.leave();
+  });
+
+  it('reports rule violations and malformed commands only to the sender', async () => {
+    const sdk = new SdkClient(`ws://localhost:${PORT}`);
+    const host = player(await sdk.create(ROOM_NAME, { nickname: 'Host' }));
+    const guest = player(await sdk.joinById(host.room.roomId, { nickname: 'Guest' }));
+
+    const refused = guest.nextError();
+    guest.send({ type: 'startGame' });
+    expect((await refused).code).toBe('NOT_HOST');
+
+    const malformed = host.nextError();
+    host.send({ type: 'deal', request: 'everything' });
+    expect((await malformed).code).toBe('INVALID_COMMAND');
+
+    await guest.room.leave();
+    await host.room.leave();
+  });
+
+  it('rejects players without a nickname', async () => {
+    const sdk = new SdkClient(`ws://localhost:${PORT}`);
+    await expect(sdk.create(ROOM_NAME, { nickname: '' })).rejects.toThrow();
+  });
+});

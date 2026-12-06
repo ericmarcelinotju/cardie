@@ -1,0 +1,239 @@
+import type { BoardCardView, CardView, DeckView, TableView, Zone } from '@tabletop/engine';
+import {
+  AmbientLight,
+  BoxGeometry,
+  Color,
+  DirectionalLight,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Raycaster,
+  Scene,
+  Vector2,
+  WebGLRenderer,
+  type Object3D,
+} from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { zoneAccepts } from '../zone-hints';
+import { cardTexture, labelTexture } from './card-texture';
+
+const CELL_W = 1.6;
+const CELL_D = 2.2;
+const CARD_W = 1;
+const CARD_D = 1.4;
+const CARD_THICKNESS = 0.012;
+const DROP_HEIGHT = 1.2;
+const DECK_COLUMN = 1.2; // decks sit this many cells left of the board
+const DROP_SPEED = 0.15;
+const CLICK_TOLERANCE_PX = 6;
+const COLORS = { table: 0x2e4a3a, zone: 0x3d5e4b, zoneAccepts: 0x8a7a2e, cardEdge: 0xd9d2bf, background: 0x15121c };
+
+export interface SceneHandlers {
+  onZoneClick(zoneId: string): void;
+  onCardClick(cardId: string): void;
+}
+
+type Pickable = Object3D & { userData: { zoneId?: string; cardId?: string } };
+
+export class TableScene {
+  private readonly renderer = new WebGLRenderer({ antialias: true });
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(45, 1, 0.1, 100);
+  private readonly controls: OrbitControls;
+  private readonly content = new Group();
+  private readonly cardGeometry = new BoxGeometry(CARD_W, CARD_THICKNESS, CARD_D);
+  private readonly seenCards = new Set<string>();
+  private pickables: Pickable[] = [];
+  private fittedLayout = '';
+  private pointerDown = new Vector2();
+  private readonly resizeObserver: ResizeObserver;
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly handlers: SceneHandlers,
+  ) {
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    container.append(this.renderer.domElement);
+    this.scene.background = new Color(COLORS.background);
+    this.scene.add(new AmbientLight(0xffffff, 1.6), this.keyLight(), this.content);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.maxPolarAngle = Math.PI / 2.3;
+    this.renderer.domElement.addEventListener('pointerdown', (e) => this.pointerDown.set(e.clientX, e.clientY));
+    this.renderer.domElement.addEventListener('pointerup', (e) => this.handleClick(e));
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  update(view: TableView, selectedCard: CardView | null): void {
+    this.clearContent();
+    const zones = view.board?.layout.zones ?? [];
+    const grid = gridOf(zones);
+    this.addTable(grid);
+    const isHost = view.players.some((p) => p.id === view.you && p.isHost);
+    for (const zone of zones) {
+      const accepts =
+        selectedCard !== null && view.board !== null && zoneAccepts(zone, view.board, selectedCard, isHost);
+      this.addZone(zone, grid, accepts, view.board?.cards[zone.id] ?? []);
+    }
+    view.decks.forEach((deck, index) => this.addDeck(deck, index, grid));
+    this.fitCamera(zones, grid);
+  }
+
+  dispose(): void {
+    this.renderer.setAnimationLoop(null);
+    this.resizeObserver.disconnect();
+    this.controls.dispose();
+    this.clearContent();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private keyLight(): DirectionalLight {
+    const light = new DirectionalLight(0xfff1d6, 1.4);
+    light.position.set(3, 8, 5);
+    return light;
+  }
+
+  private addTable(grid: Grid): void {
+    const table = new Mesh(
+      new PlaneGeometry(grid.width + DECK_COLUMN * CELL_W + 2, grid.depth + 3),
+      new MeshStandardMaterial({ color: COLORS.table }),
+    );
+    table.rotation.x = -Math.PI / 2;
+    table.position.set(-(DECK_COLUMN * CELL_W) / 2, -0.01, 0);
+    this.content.add(table);
+  }
+
+  private addZone(zone: Zone, grid: Grid, accepts: boolean, cards: BoardCardView[]): void {
+    const { x, z } = grid.position(zone.col, zone.row);
+    const mat = new Mesh(
+      new PlaneGeometry(CELL_W - 0.2, CELL_D - 0.5),
+      new MeshStandardMaterial({ color: accepts ? COLORS.zoneAccepts : COLORS.zone }),
+    );
+    mat.rotation.x = -Math.PI / 2;
+    mat.position.set(x, 0, z);
+    mat.userData = { zoneId: zone.id };
+    this.content.add(mat, this.label([zone.name, zoneRules(zone)], x, z - CELL_D / 2 + 0.12, accepts));
+    this.pickables.push(mat);
+    cards.forEach((card, index) => this.addCard(card, x + fanOffset(index, cards.length), z, index));
+  }
+
+  private addCard(card: BoardCardView, x: number, z: number, stackIndex: number): void {
+    const edge = new MeshStandardMaterial({ color: COLORS.cardEdge });
+    const top = new MeshStandardMaterial({ map: cardTexture(card, !card.faceUp) });
+    const mesh = new Mesh(this.cardGeometry, [edge, edge, top, edge, edge, edge]);
+    const restingY = CARD_THICKNESS * (stackIndex + 1);
+    const isNew = !this.seenCards.has(card.id);
+    mesh.position.set(x, isNew ? restingY + DROP_HEIGHT : restingY, z);
+    mesh.userData = { cardId: card.id, restingY };
+    this.seenCards.add(card.id);
+    this.content.add(mesh);
+    this.pickables.push(mesh);
+  }
+
+  private addDeck(deck: DeckView, index: number, grid: Grid): void {
+    const { x, z } = grid.position(-DECK_COLUMN, index);
+    const height = Math.max(CARD_THICKNESS, deck.count * 0.006);
+    const edge = new MeshStandardMaterial({ color: COLORS.cardEdge });
+    const top = new MeshStandardMaterial({
+      map: cardTexture({ id: deck.id, back: deck.topBack ?? deck.name, face: null }, true),
+    });
+    const stack = new Mesh(new BoxGeometry(CARD_W, height, CARD_D), [edge, edge, top, edge, edge, edge]);
+    stack.position.set(x, height / 2, z);
+    this.content.add(stack, this.label([deck.name, `${deck.count}`], x, z + CARD_D / 2 + 0.25, false));
+  }
+
+  private label(lines: string[], x: number, z: number, highlight: boolean): Mesh {
+    const plane = new Mesh(
+      new PlaneGeometry(1.5, 0.375),
+      new MeshStandardMaterial({ map: labelTexture(lines, highlight), transparent: true }),
+    );
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(x, 0.005, z);
+    return plane;
+  }
+
+  private fitCamera(zones: Zone[], grid: Grid): void {
+    const layoutKey = JSON.stringify(zones);
+    if (layoutKey === this.fittedLayout) return;
+    this.fittedLayout = layoutKey;
+    const deckColumnWidth = DECK_COLUMN * CELL_W;
+    const span = Math.max(grid.width + deckColumnWidth + 1, grid.depth * 1.5, 4);
+    const centerX = -deckColumnWidth / 2;
+    this.camera.position.set(centerX, span * 0.62, span * 0.52);
+    this.controls.target.set(centerX, 0, 0);
+    this.controls.update();
+  }
+
+  private clearContent(): void {
+    for (const child of [...this.content.children]) {
+      this.content.remove(child);
+      const mesh = child as Mesh;
+      if (mesh.geometry !== this.cardGeometry) mesh.geometry?.dispose();
+    }
+    this.pickables = [];
+  }
+
+  private handleClick(event: PointerEvent): void {
+    if (this.pointerDown.distanceTo(new Vector2(event.clientX, event.clientY)) > CLICK_TOLERANCE_PX) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const pointer = new Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = new Raycaster();
+    raycaster.setFromCamera(pointer, this.camera);
+    const hit = raycaster.intersectObjects(this.pickables, false)[0]?.object as Pickable | undefined;
+    if (hit?.userData.cardId) this.handlers.onCardClick(hit.userData.cardId);
+    else if (hit?.userData.zoneId) this.handlers.onZoneClick(hit.userData.zoneId);
+  }
+
+  private resize(): void {
+    const { clientWidth, clientHeight } = this.container;
+    if (!clientWidth || !clientHeight) return;
+    this.renderer.setSize(clientWidth, clientHeight);
+    this.camera.aspect = clientWidth / clientHeight;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private frame(): void {
+    for (const child of this.content.children) {
+      const restingY = child.userData.restingY as number | undefined;
+      if (restingY !== undefined && child.position.y > restingY) {
+        child.position.y = Math.max(restingY, child.position.y - DROP_SPEED);
+      }
+    }
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+interface Grid {
+  width: number;
+  depth: number;
+  position(col: number, row: number): { x: number; z: number };
+}
+
+function gridOf(zones: Zone[]): Grid {
+  const cols = Math.max(1, ...zones.map((zone) => zone.col + 1));
+  const rows = Math.max(1, ...zones.map((zone) => zone.row + 1));
+  return {
+    width: cols * CELL_W,
+    depth: rows * CELL_D,
+    position: (col, row) => ({ x: (col - (cols - 1) / 2) * CELL_W, z: (row - (rows - 1) / 2) * CELL_D }),
+  };
+}
+
+function fanOffset(index: number, count: number): number {
+  const spread = Math.min(0.3, 0.9 / Math.max(1, count - 1));
+  return (index - (count - 1) / 2) * spread;
+}
+
+function zoneRules(zone: Zone): string {
+  const parts = [zone.capacity === null ? '∞' : `max ${zone.capacity}`, zone.faceUp ? 'face up' : 'face down'];
+  if (zone.placeableBy === 'host') parts.push('host');
+  return parts.join(' · ');
+}

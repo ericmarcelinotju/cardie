@@ -1,0 +1,16 @@
+export const LIMITS = {
+  maxPlayers: 6,
+  nicknameLength: 24,
+  idLength: 40,
+  nameLength: 40,
+  cardTitleLength: 60,
+  cardTextLength: 300,
+  cardBackLength: 30,
+  tagsPerCard: 10,
+  copiesPerCard: 60,
+  cardsPerDeck: 500,
+  decksPerTable: 20,
+  zonesPerBoard: 60,
+  boardGridSize: 12,
+  cardsPerZone: 100,
+} as const;

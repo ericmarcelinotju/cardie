@@ -1,0 +1,21 @@
+{
+  "name": "@tabletop/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@tabletop/engine": "*",
+    "colyseus": "^0.18.12",
+    "express": "^5.3.0",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.0.0"
+  }
+}

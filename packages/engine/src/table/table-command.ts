@@ -1,0 +1,42 @@
+import { z } from 'zod';
+import type { PlayerId } from '../board/board';
+import { BoardLayoutSchema } from '../board/board-layout';
+import { DeckDefinitionSchema, IdSchema } from '../deck/deck-definition';
+import type { Result } from '../shared/result';
+import { DealRequestSchema } from './deal-request';
+import type { Table } from './table';
+import type { TableError } from './table-errors';
+
+const CardIdSchema = z.string().min(1).max(80);
+
+/** Every action a client can ask the table to perform. Validated at the network boundary. */
+export const TableCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('configureBoard'), layout: BoardLayoutSchema }),
+  z.object({ type: z.literal('registerDeck'), deck: DeckDefinitionSchema }),
+  z.object({ type: z.literal('shuffleDeck'), deckId: IdSchema }),
+  z.object({ type: z.literal('startGame') }),
+  z.object({ type: z.literal('deal'), request: DealRequestSchema }),
+  z.object({ type: z.literal('playCard'), cardId: CardIdSchema, zoneId: IdSchema }),
+  z.object({ type: z.literal('flipCard'), cardId: CardIdSchema }),
+]);
+export type TableCommand = z.infer<typeof TableCommandSchema>;
+export type TableCommandInput = z.input<typeof TableCommandSchema>;
+
+export function executeCommand(table: Table, actor: PlayerId, command: TableCommand): Result<TableError> {
+  switch (command.type) {
+    case 'configureBoard':
+      return table.configureBoard(actor, command.layout);
+    case 'registerDeck':
+      return table.registerDeck(actor, command.deck);
+    case 'shuffleDeck':
+      return table.shuffleDeck(actor, command.deckId);
+    case 'startGame':
+      return table.startGame(actor);
+    case 'deal':
+      return table.deal(actor, command.request);
+    case 'playCard':
+      return table.playCard(actor, command.cardId, command.zoneId);
+    case 'flipCard':
+      return table.flipCard(actor, command.cardId);
+  }
+}

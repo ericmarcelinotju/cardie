@@ -1,0 +1,41 @@
+import type { BoardLayout, ZoneId } from '../board/board-layout';
+import type { PlayerId } from '../board/board';
+import type { CardView } from '../card/card';
+import type { DeckId } from '../deck/deck';
+
+export type TablePhase = 'setup' | 'playing';
+
+export interface PlayerView {
+  id: PlayerId;
+  nickname: string;
+  handCount: number;
+  connected: boolean;
+  isHost: boolean;
+}
+
+export interface DeckView {
+  id: DeckId;
+  name: string;
+  count: number;
+  topBack: string | null;
+}
+
+export interface BoardCardView extends CardView {
+  faceUp: boolean;
+  placedBy: PlayerId;
+}
+
+export interface BoardView {
+  layout: BoardLayout;
+  cards: Record<ZoneId, BoardCardView[]>;
+}
+
+/** Everything one player is allowed to know about the table. */
+export interface TableView {
+  you: PlayerId;
+  phase: TablePhase;
+  players: PlayerView[];
+  hand: CardView[];
+  decks: DeckView[];
+  board: BoardView | null;
+}
