@@ -2,6 +2,7 @@ export * from './shared/result';
 export * from './shared/random';
 export * from './shared/limits';
 export * from './card/card';
+export * from './card/card-size';
 export * from './deck/deck';
 export * from './deck/deck-definition';
 export * from './hand/hand';

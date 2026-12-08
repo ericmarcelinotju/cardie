@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstIndexRandom, numberedDeck } from '../table/table.fixtures';
+import { DEFAULT_CARD_SIZE } from '../card/card-size';
 import { Deck } from './deck';
 import { DeckDefinitionSchema } from './deck-definition';
 
@@ -42,5 +43,32 @@ describe('Deck', () => {
       cards: Array.from({ length: 10 }, () => ({ back: 'B', face: { title: 'X' }, copies: 60 })),
     });
     expect(result.success).toBe(false);
+  });
+
+  describe('card size', () => {
+    const define = (size?: unknown) =>
+      DeckDefinitionSchema.safeParse({ id: 'd', name: 'D', size, cards: [{ back: 'B', face: { title: 'X' } }] });
+
+    it('defaults to poker size', () => {
+      const parsed = define();
+      expect(parsed.success && parsed.data.size).toEqual(DEFAULT_CARD_SIZE);
+    });
+
+    it('gives every card its deck size, landscape included', () => {
+      const parsed = DeckDefinitionSchema.parse({
+        id: 'd',
+        name: 'D',
+        size: { width: 8.8, height: 6.3 },
+        cards: [{ back: 'B', face: { title: 'X' } }],
+      });
+      const deck = Deck.fromDefinition(parsed, identityRandom);
+      expect(deck.cardSize).toEqual({ width: 8.8, height: 6.3 });
+      expect(deck.draw()?.size).toEqual({ width: 8.8, height: 6.3 });
+    });
+
+    it('rejects sizes no real card has', () => {
+      expect(define({ width: 0.5, height: 8 }).success).toBe(false);
+      expect(define({ width: 6, height: 100 }).success).toBe(false);
+    });
   });
 });

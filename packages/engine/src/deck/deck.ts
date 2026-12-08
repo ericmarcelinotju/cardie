@@ -1,4 +1,5 @@
 import type { Card, CardSide } from '../card/card';
+import type { CardSize } from '../card/card-size';
 import { shuffleInPlace, type RandomSource } from '../shared/random';
 import type { DeckDefinition } from './deck-definition';
 
@@ -9,6 +10,7 @@ export class Deck {
   private constructor(
     readonly id: DeckId,
     readonly name: string,
+    readonly cardSize: CardSize,
     private readonly cards: Card[],
   ) {}
 
@@ -21,8 +23,9 @@ export class Deck {
       id: `${definition.id}:${idNumbers[index]}`,
       back: entry.back,
       face: entry.face,
+      size: definition.size,
     }));
-    return new Deck(definition.id, definition.name, cards);
+    return new Deck(definition.id, definition.name, definition.size, cards);
   }
 
   get size(): number {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CardBackSchema, CardFaceSchema } from '../card/card';
+import { CardSizeSchema, DEFAULT_CARD_SIZE } from '../card/card-size';
 import { LIMITS } from '../shared/limits';
 
 export const IdSchema = z
@@ -18,6 +19,7 @@ export const DeckDefinitionSchema = z
   .object({
     id: IdSchema,
     name: z.string().trim().min(1).max(LIMITS.nameLength),
+    size: CardSizeSchema.default(DEFAULT_CARD_SIZE),
     cards: z.array(DeckCardEntrySchema).min(1),
   })
   .refine((deck) => countCards(deck.cards) <= LIMITS.cardsPerDeck, {

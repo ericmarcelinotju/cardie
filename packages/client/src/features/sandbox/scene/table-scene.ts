@@ -1,4 +1,11 @@
-import type { BoardCardView, DeckView, TableView, Zone } from '@tabletop/engine';
+import {
+  DEFAULT_CARD_SIZE,
+  type BoardCardView,
+  type CardSize,
+  type DeckView,
+  type TableView,
+  type Zone,
+} from '@tabletop/engine';
 import {
   BoxGeometry,
   Color,
@@ -23,10 +30,10 @@ import type { CardImages } from '../../../shared/card-images';
 import { zoneAccepts } from '../zone-hints';
 import { cardTexture, labelTexture } from './card-texture';
 
-const CELL_W = 1.6;
-const CELL_D = 2.2;
-const CARD_W = 1;
-const CARD_D = 1.4;
+/** A poker card (6.3 cm wide) is one scene unit wide. */
+const UNITS_PER_CM = 1 / DEFAULT_CARD_SIZE.width;
+/** Space around the largest card in each grid cell, for the zone label and some breathing room. */
+const CELL_MARGIN = { w: 0.6, d: 0.8 };
 const CARD_THICKNESS = 0.012;
 const DROP_HEIGHT = 1.2;
 const DECK_COLUMN = 1.2; // decks sit this many cells left of the board
@@ -63,7 +70,8 @@ export class TableScene {
   private readonly camera = new PerspectiveCamera(45, 1, 0.1, 100);
   private readonly controls: OrbitControls;
   private readonly content = new Group();
-  private readonly cardGeometry = new BoxGeometry(CARD_W, CARD_THICKNESS, CARD_D);
+  /** Shared by every card of the same size; never disposed while the scene lives. */
+  private readonly cardGeometries = new Map<string, BoxGeometry>();
   private readonly seenCards = new Set<string>();
   private pickables: Pickable[] = [];
   private fittedLayout = '';
@@ -97,7 +105,7 @@ export class TableScene {
     this.clearContent();
     const board = view.board;
     const zones = board?.layout.zones ?? [];
-    const grid = gridOf(zones);
+    const grid = gridOf(zones, largestCard(view));
     this.addTable(grid);
     const isHost = view.players.some((p) => p.id === view.you && p.isHost);
     const moving = movingCards(view, selection);
@@ -116,6 +124,7 @@ export class TableScene {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.clearContent();
+    this.cardGeometries.forEach((geometry) => geometry.dispose());
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -125,7 +134,7 @@ export class TableScene {
     const flat = (w: number, d: number, color: number, y: number) => {
       const plane = new Mesh(new PlaneGeometry(w, d), new MeshBasicMaterial({ color }));
       plane.rotation.x = -Math.PI / 2;
-      plane.position.set(-(DECK_COLUMN * CELL_W) / 2, y, 0);
+      plane.position.set(-(DECK_COLUMN * grid.cellW) / 2, y, 0);
       return plane;
     };
     this.content.add(
@@ -137,7 +146,7 @@ export class TableScene {
   private addZone(zone: Zone, grid: Grid, accepts: boolean, cards: BoardCardView[], selected: Set<string>): void {
     const { x, z } = grid.position(zone.col, zone.row);
     const mat = new Mesh(
-      new PlaneGeometry(CELL_W - 0.2, CELL_D - 0.5),
+      new PlaneGeometry(grid.cellW - 0.2, grid.cellD - 0.5),
       new MeshBasicMaterial({ color: accepts ? COLORS.zoneAccepts : COLORS.zone }),
     );
     mat.rotation.x = -Math.PI / 2;
@@ -150,9 +159,9 @@ export class TableScene {
     outline.rotation.x = -Math.PI / 2;
     outline.position.set(x, 0.001, z);
     this.content.add(outline);
-    this.content.add(mat, this.label([zone.name, zoneRules(zone)], x, z - CELL_D / 2 + 0.12, accepts));
+    this.content.add(mat, this.label([zone.name, zoneRules(zone)], x, z - grid.cellD / 2 + 0.12, accepts));
     this.pickables.push(mat);
-    const offsets = cardOffsets(zone, cards);
+    const offsets = cardOffsets(zone, cards, grid);
     cards.forEach((card, index) => {
       const offset = offsets[index] ?? { dx: 0, dz: 0 };
       this.addCard(card, zone.id, x + offset.dx, z + offset.dz, index, selected.has(card.id));
@@ -163,7 +172,7 @@ export class TableScene {
     const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
     const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp, this.images) });
     if (selected) top.color.setHex(COLORS.selected);
-    const mesh = new Mesh(this.cardGeometry, [edge, edge, top, edge, edge, edge]);
+    const mesh = new Mesh(this.cardGeometry(card.size), [edge, edge, top, edge, edge, edge]);
     const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
     const isNew = !this.seenCards.has(card.id);
     mesh.position.set(x, isNew ? restingY + DROP_HEIGHT : restingY, z);
@@ -173,20 +182,37 @@ export class TableScene {
     this.pickables.push(mesh);
   }
 
+  private cardGeometry(size: CardSize): BoxGeometry {
+    const key = `${size.width}x${size.height}`;
+    let geometry = this.cardGeometries.get(key);
+    if (!geometry) {
+      const { w, d } = footprint(size);
+      geometry = new BoxGeometry(w, CARD_THICKNESS, d);
+      this.cardGeometries.set(key, geometry);
+    }
+    return geometry;
+  }
+
   private addDeck(deck: DeckView, index: number, grid: Grid): void {
     const { x, z } = grid.position(-DECK_COLUMN, index);
     const height = Math.max(CARD_THICKNESS, deck.count * 0.006);
     const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
     const top = new MeshBasicMaterial({
       map: cardTexture(
-        { id: deck.id, back: deck.topBack ?? { title: deck.name, text: '', tags: [], attributes: {} }, face: null },
+        {
+          id: deck.id,
+          back: deck.topBack ?? { title: deck.name, text: '', tags: [], attributes: {} },
+          face: null,
+          size: deck.cardSize,
+        },
         true,
         this.images,
       ),
     });
-    const stack = new Mesh(new BoxGeometry(CARD_W, height, CARD_D), [edge, edge, top, edge, edge, edge]);
+    const { w, d } = footprint(deck.cardSize);
+    const stack = new Mesh(new BoxGeometry(w, height, d), [edge, edge, top, edge, edge, edge]);
     stack.position.set(x, height / 2, z);
-    this.content.add(stack, this.label([deck.name, `${deck.count}`], x, z + CARD_D / 2 + 0.25, false));
+    this.content.add(stack, this.label([deck.name, `${deck.count}`], x, z + d / 2 + 0.25, false));
   }
 
   private label(lines: string[], x: number, z: number, highlight: boolean): Mesh {
@@ -202,13 +228,13 @@ export class TableScene {
   /** Frames the whole board for the current viewport shape; skipped while the layout and size are unchanged. */
   private fitCamera(zones: Zone[], grid: Grid): void {
     this.lastFit = { zones, grid };
-    const layoutKey = JSON.stringify([zones, this.camera.aspect]);
+    const layoutKey = JSON.stringify([zones, this.camera.aspect, grid.cellW, grid.cellD]);
     if (layoutKey === this.fittedLayout) return;
     this.fittedLayout = layoutKey;
     const { width, depth } = tableSize(grid);
     const halfFov = Math.tan(((this.camera.fov / 2) * Math.PI) / 180);
     const height = (Math.max(depth / 2, width / 2 / this.camera.aspect) / halfFov) * FIT_MARGIN;
-    const centerX = -(DECK_COLUMN * CELL_W) / 2;
+    const centerX = -(DECK_COLUMN * grid.cellW) / 2;
     // A tiny z offset keeps OrbitControls from flipping when looking straight down.
     this.camera.position.set(centerX, height, 0.001);
     this.controls.target.set(centerX, 0, 0);
@@ -219,7 +245,8 @@ export class TableScene {
     for (const child of [...this.content.children]) {
       this.content.remove(child);
       const mesh = child as Mesh;
-      if (mesh.geometry !== this.cardGeometry) mesh.geometry?.dispose();
+      const shared = [...this.cardGeometries.values()].includes(mesh.geometry as BoxGeometry);
+      if (!shared) mesh.geometry?.dispose();
     }
     this.pickables = [];
   }
@@ -261,27 +288,46 @@ export class TableScene {
 }
 
 function tableSize(grid: Grid): { width: number; depth: number } {
-  return { width: grid.width + DECK_COLUMN * CELL_W + 0.6, depth: grid.depth + 0.6 };
+  return { width: grid.width + DECK_COLUMN * grid.cellW + 0.6, depth: grid.depth + 0.6 };
 }
 
 interface Grid {
+  cellW: number;
+  cellD: number;
   width: number;
   depth: number;
   position(col: number, row: number): { x: number; z: number };
 }
 
-function gridOf(zones: Zone[]): Grid {
+const footprint = (size: CardSize) => ({ w: size.width * UNITS_PER_CM, d: size.height * UNITS_PER_CM });
+
+/** Every card that could show on the table comes from a deck; hand and board cards cover decks removed later. */
+function largestCard(view: TableView): { w: number; d: number } {
+  const sizes = [
+    DEFAULT_CARD_SIZE,
+    ...view.decks.map((deck) => deck.cardSize),
+    ...view.hand.map((card) => card.size),
+    ...Object.values(view.board?.cards ?? {}).flatMap((cards) => cards.map((card) => card.size)),
+  ].map(footprint);
+  return { w: Math.max(...sizes.map((s) => s.w)), d: Math.max(...sizes.map((s) => s.d)) };
+}
+
+function gridOf(zones: Zone[], card: { w: number; d: number }): Grid {
+  const cellW = card.w + CELL_MARGIN.w;
+  const cellD = card.d + CELL_MARGIN.d;
   const cols = Math.max(1, ...zones.map((zone) => zone.col + 1));
   const zoneRows = Math.max(1, ...zones.map((zone) => zone.row + 1));
   const rows = zoneRows + (zones.some((zone) => zone.display === 'cascade') ? CASCADE_EXTRA_ROWS : 0);
   return {
-    width: cols * CELL_W,
-    depth: rows * CELL_D,
-    position: (col, row) => ({ x: (col - (cols - 1) / 2) * CELL_W, z: (row - (rows - 1) / 2) * CELL_D }),
+    cellW,
+    cellD,
+    width: cols * cellW,
+    depth: rows * cellD,
+    position: (col, row) => ({ x: (col - (cols - 1) / 2) * cellW, z: (row - (rows - 1) / 2) * cellD }),
   };
 }
 
-function cardOffsets(zone: Zone, cards: BoardCardView[]): { dx: number; dz: number }[] {
+function cardOffsets(zone: Zone, cards: BoardCardView[], grid: Grid): { dx: number; dz: number }[] {
   switch (zone.display) {
     case 'stack':
       return cards.map(() => ({ dx: 0, dz: 0 }));
@@ -290,7 +336,8 @@ function cardOffsets(zone: Zone, cards: BoardCardView[]): { dx: number; dz: numb
       return cards.map((_, index) => ({ dx: (index - (cards.length - 1) / 2) * spread, dz: 0 }));
     }
     case 'cascade': {
-      let dz = -CELL_D / 2 + CARD_D / 2 + 0.25;
+      const first = cards[0];
+      let dz = -grid.cellD / 2 + (first ? footprint(first.size).d : 0) / 2 + 0.25;
       return cards.map((card) => {
         const offset = { dx: 0, dz };
         dz += card.faceUp ? CASCADE_STEP.faceUp : CASCADE_STEP.faceDown;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LIMITS } from '../shared/limits';
+import type { CardSize } from './card-size';
 
 export const TagSchema = z.string().trim().min(1).max(LIMITS.nameLength);
 
@@ -58,6 +59,8 @@ export interface Card {
   /** Public to everyone, e.g. "Tier II" with { tier: 2 }. */
   back: CardSide;
   face: CardSide;
+  /** Every card of a deck shares its deck's size; public like the back. */
+  size: CardSize;
 }
 
 /** A card as seen by one player: the face is missing when that player may not see it. */
@@ -65,6 +68,7 @@ export interface CardView {
   id: CardId;
   back: CardSide;
   face: CardSide | null;
+  size: CardSize;
 }
 
 export type SideChoice = 'shown' | 'front' | 'back';
@@ -76,5 +80,5 @@ export function sideOf(card: Card, faceUp: boolean, choice: SideChoice): CardSid
   return faceUp ? card.face : card.back;
 }
 
-export const showCard = (card: Card): CardView => ({ id: card.id, back: card.back, face: card.face });
-export const hideCard = (card: Card): CardView => ({ id: card.id, back: card.back, face: null });
+export const showCard = ({ id, back, face, size }: Card): CardView => ({ id, back, face, size });
+export const hideCard = ({ id, back, size }: Card): CardView => ({ id, back, face: null, size });

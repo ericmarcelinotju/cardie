@@ -121,13 +121,14 @@ describe('hidden information', () => {
     expect(JSON.stringify(guestView)).not.toContain(handOf(table, HOST)[0]?.face?.title);
   });
 
-  it('never reveals deck contents, only count and top back', () => {
+  it('never reveals deck contents, only count, top back and card size', () => {
     const view = playingTable().viewFor(GUEST);
     expect(view.decks[0]).toEqual({
       id: 'main',
       name: 'main',
       count: 10,
       topBack: expect.objectContaining({ title: 'Back' }),
+      cardSize: { width: 6.3, height: 8.8 },
     });
   });
 

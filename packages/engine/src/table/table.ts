@@ -233,6 +233,7 @@ export class Table {
         name: deck.name,
         count: deck.size,
         topBack: deck.topBack,
+        cardSize: deck.cardSize,
       })),
       board: this.board ? this.boardViewFor(viewer, this.board) : null,
       turns: this.turns?.view() ?? null,

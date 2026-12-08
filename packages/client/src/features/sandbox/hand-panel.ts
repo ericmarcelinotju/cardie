@@ -32,6 +32,7 @@ export function handPanel({
       {
         type: 'button',
         class: `hand-card${isRed(card) ? ' red' : ''}`,
+        style: `flex-basis: ${handCardWidth(card)}rem`,
         'aria-pressed': selected.has(card.id) ? 'true' : 'false',
         onClick: () => onToggle(card.id),
       },
@@ -56,6 +57,10 @@ export function handPanel({
         : null,
   );
 }
+
+/** Hand cards share one height; the width keeps each card's real proportions. */
+const HAND_CARD_HEIGHT_REM = 8.5;
+const handCardWidth = ({ size }: CardView) => ((HAND_CARD_HEIGHT_REM * size.width) / size.height).toFixed(2);
 
 function handCardContent(card: CardView, images: CardImages): HTMLElement[] {
   const side = card.face ?? card.back;

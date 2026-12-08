@@ -1,9 +1,10 @@
-import { LIMITS, type DeckDefinitionInput } from '@tabletop/engine';
+import { DEFAULT_CARD_SIZE, LIMITS, type DeckDefinitionInput } from '@tabletop/engine';
 import { el, replaceChildren } from '../../../shared/dom';
 import { t } from '../../../shared/i18n';
 import { pictureFromFile } from '../../../shared/picture-file';
 import { showToast } from '../../../shared/toast';
 import { formatAttributes } from '../trigger-text';
+import { cardSizeField } from './card-size-field';
 import { numberField, parseAttributes, splitList, textField } from './form-fields';
 
 type CardEntry = DeckDefinitionInput['cards'][number];
@@ -83,6 +84,7 @@ export class CardEditor {
           s.remove,
         ),
       ),
+      cardSizeField(deck.size ?? DEFAULT_CARD_SIZE, (size) => this.updateDeck(index, { size })),
       ...deck.cards.map((entry, cardIndex) => this.cardForm(entry, (next) => this.updateCard(index, cardIndex, next))),
       el(
         'button',

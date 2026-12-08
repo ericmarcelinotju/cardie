@@ -266,6 +266,7 @@ textarea {
 .hand-card {
   flex: 0 0 6.5rem;
   height: 8.5rem;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;

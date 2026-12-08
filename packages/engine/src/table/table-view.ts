@@ -1,6 +1,7 @@
 import type { BoardLayout, ZoneId } from '../board/board-layout';
 import type { PlayerId } from '../board/board';
 import type { CardSide, CardView } from '../card/card';
+import type { CardSize } from '../card/card-size';
 import type { DeckId } from '../deck/deck';
 import type { TurnView } from './turn-order';
 
@@ -19,6 +20,7 @@ export interface DeckView {
   name: string;
   count: number;
   topBack: CardSide | null;
+  cardSize: CardSize;
 }
 
 export interface BoardCardView extends CardView {

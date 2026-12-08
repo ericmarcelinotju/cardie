@@ -35,6 +35,9 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
    or the **back** (e.g. a tier printed on the back, even while the card lies face up). In board setup the host edits
    every card under _Edit cards_ and can upload a picture for either side (resized in the browser to a small JPEG).
    Pictures are sent to each player once, not with every update.
+   **Card size** is set per deck in centimetres: pick a common size (poker, bridge, standard American/Euro, mini
+   American/Euro, tarot, jumbo, square, landscape, wide landscape), type any width × height (2–30 cm), or _Turn
+   sideways_. The table and the hand show every card in its real proportions, side by side with other decks.
 9. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
 
 ## Run it
@@ -121,6 +124,7 @@ In board setup, open _Or paste a game definition (JSON)_:
     {
       "id": "main",
       "name": "Main deck",
+      "size": { "width": 6.3, "height": 8.8 },
       "cards": [
         {
           "back": { "title": "Tier I", "attributes": { "tier": 1 } },
@@ -136,7 +140,7 @@ In board setup, open _Or paste a game definition (JSON)_:
 The setup panel's JSON box always shows the current definition, so combinations and turns can be edited there.
 See `features/sandbox/board-setup/presets/big-two.ts` for a full example. Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. `display` is `stack`, `fan` (default)
 or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones: []` watches every zone;
-`side` is `shown` (default), `front` or `back`. A `back` may be just a title string. A picture (`image`) is a PNG/JPEG/WebP
+`side` is `shown` (default), `front` or `back`. A deck's `size` is in centimetres (default poker, 6.3 × 8.8). A `back` may be just a title string. A picture (`image`) is a PNG/JPEG/WebP
 data URL or an `https` address. Limits live in
 `packages/engine/src/shared/limits.ts`.
 

@@ -1,10 +1,9 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
-import type { CardSide, CardView } from '@tabletop/engine';
+import type { CardSide, CardSize, CardView } from '@tabletop/engine';
 import type { CardImages } from '../../../shared/card-images';
 
-const WIDTH = 256;
-const HEIGHT = 358;
-const PICTURE = { x: 16, y: 76, w: WIDTH - 32, h: 170 };
+/** Pixels along a card's longer edge; the shorter edge follows the card's real proportions. */
+const LONG_EDGE_PX = 358;
 const cache = new Map<string, CanvasTexture>();
 
 interface Palette {
@@ -20,10 +19,10 @@ export function cardTexture(card: CardView, faceDown: boolean, images: CardImage
   const side = card.face ?? card.back;
   const palette = card.face ? (faceDown ? FRONT_HIDDEN : FRONT) : BACK;
   const picture = images.image(side.image);
-  const key = JSON.stringify([side, palette, picture !== null]);
+  const key = JSON.stringify([side, palette, picture !== null, card.size]);
   let texture = cache.get(key);
   if (!texture) {
-    texture = new CanvasTexture(drawSide(side, palette, picture));
+    texture = new CanvasTexture(drawSide(side, palette, picture, card.size));
     texture.colorSpace = SRGBColorSpace;
     cache.set(key, texture);
   }
@@ -42,11 +41,12 @@ export function labelTexture(lines: string[], highlight: boolean): CanvasTexture
   return texture;
 }
 
-function drawSide(side: CardSide, palette: Palette, picture: HTMLImageElement | null): HTMLCanvasElement {
-  const canvas = createCanvas(WIDTH, HEIGHT);
+function drawSide(side: CardSide, palette: Palette, picture: HTMLImageElement | null, size: CardSize) {
+  const scale = LONG_EDGE_PX / Math.max(size.width, size.height);
+  const canvas = createCanvas(Math.round(size.width * scale), Math.round(size.height * scale));
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   ctx.fillStyle = palette.background;
-  roundRect(ctx, 0, 0, WIDTH, HEIGHT, 18);
+  roundRect(ctx, 0, 0, canvas.width, canvas.height, 18);
   outline(ctx, palette === BACK ? 'rgba(255, 255, 255, 0.6)' : '#9a9a9a');
   if (picture) drawWithPicture(ctx, side, palette, picture);
   else if (palette === BACK) drawPlainBack(ctx, side);
@@ -56,74 +56,78 @@ function drawSide(side: CardSide, palette: Palette, picture: HTMLImageElement | 
 
 /** Title on top, the picture in the middle, text underneath. */
 function drawWithPicture(ctx: CanvasRenderingContext2D, side: CardSide, palette: Palette, picture: HTMLImageElement) {
+  const area = pictureArea(ctx.canvas);
+  const width = ctx.canvas.width;
   ctx.fillStyle = inkFor(side.title, palette);
   ctx.font = 'bold 36px system-ui, sans-serif';
-  ctx.fillText(side.title, 18, 52, WIDTH - 36);
+  ctx.fillText(side.title, 18, 52, width - 36);
   drawCover(ctx, picture);
   ctx.fillStyle = palette.ink;
   ctx.textAlign = 'center';
   ctx.font = '20px system-ui, sans-serif';
-  wrap(ctx, side.text, WIDTH / 2, PICTURE.y + PICTURE.h + 32, WIDTH - 36, 24);
+  wrap(ctx, side.text, width / 2, area.y + area.h + 32, width - 36, 24);
 }
 
 /** Corner title plus a big centred title, or the text when the side has some. */
 function drawPlain(ctx: CanvasRenderingContext2D, side: CardSide, palette: Palette) {
+  const { width, height } = ctx.canvas;
   ctx.fillStyle = inkFor(side.title, palette);
   ctx.font = 'bold 48px system-ui, sans-serif';
-  ctx.fillText(side.title, 20, 60, WIDTH - 40);
+  ctx.fillText(side.title, 20, 60, width - 40);
   ctx.textAlign = 'center';
   if (side.text) {
     ctx.font = '24px system-ui, sans-serif';
-    wrap(ctx, side.text, WIDTH / 2, 130, WIDTH - 40, 30);
+    wrap(ctx, side.text, width / 2, 130, width - 40, 30);
   } else {
     ctx.font = 'bold 88px system-ui, sans-serif';
-    ctx.fillText(side.title, WIDTH / 2, HEIGHT / 2 + 50, WIDTH - 40);
+    ctx.fillText(side.title, width / 2, height / 2 + 50, width - 40);
   }
 }
 
 /** Inset line with the title centred and any text below it. */
 function drawPlainBack(ctx: CanvasRenderingContext2D, side: CardSide) {
+  const { width, height } = ctx.canvas;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
   ctx.lineWidth = 4;
-  ctx.strokeRect(18, 18, WIDTH - 36, HEIGHT - 36);
+  ctx.strokeRect(18, 18, width - 36, height - 36);
   ctx.fillStyle = BACK.ink;
   ctx.textAlign = 'center';
   ctx.font = 'bold 30px system-ui, sans-serif';
-  const rows = wrap(ctx, side.title, WIDTH / 2, HEIGHT / 2 - 20, WIDTH - 70, 34);
+  const rows = wrap(ctx, side.title, width / 2, height / 2 - 20, width - 70, 34);
   ctx.font = '20px system-ui, sans-serif';
-  wrap(ctx, side.text, WIDTH / 2, HEIGHT / 2 + 20 + rows * 34, WIDTH - 70, 24);
+  wrap(ctx, side.text, width / 2, height / 2 + 20 + rows * 34, width - 70, 24);
 }
+
+/** The picture band under the title, about half the card's height. */
+const pictureArea = ({ width, height }: HTMLCanvasElement) => ({
+  x: 16,
+  y: 76,
+  w: width - 32,
+  h: Math.round(height * 0.475),
+});
 
 /** Fills the picture area without stretching, cropping whichever edges overflow. */
 function drawCover(ctx: CanvasRenderingContext2D, picture: HTMLImageElement) {
-  const scale = Math.max(PICTURE.w / picture.width, PICTURE.h / picture.height);
-  const w = PICTURE.w / scale;
-  const h = PICTURE.h / scale;
+  const area = pictureArea(ctx.canvas);
+  const scale = Math.max(area.w / picture.width, area.h / picture.height);
+  const w = area.w / scale;
+  const h = area.h / scale;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(PICTURE.x, PICTURE.y, PICTURE.w, PICTURE.h, 8);
+  ctx.roundRect(area.x, area.y, area.w, area.h, 8);
   ctx.clip();
-  ctx.drawImage(
-    picture,
-    (picture.width - w) / 2,
-    (picture.height - h) / 2,
-    w,
-    h,
-    PICTURE.x,
-    PICTURE.y,
-    PICTURE.w,
-    PICTURE.h,
-  );
+  ctx.drawImage(picture, (picture.width - w) / 2, (picture.height - h) / 2, w, h, area.x, area.y, area.w, area.h);
   ctx.restore();
 }
 
 const inkFor = (title: string, palette: Palette) => (palette !== BACK && /[♥♦]/.test(title) ? '#c62828' : palette.ink);
 
 function outline(ctx: CanvasRenderingContext2D, color: string) {
+  const { width, height } = ctx.canvas;
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.roundRect(2, 2, WIDTH - 4, HEIGHT - 4, 16);
+  ctx.roundRect(2, 2, width - 4, height - 4, 16);
   ctx.stroke();
 }
 
