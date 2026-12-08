@@ -30,6 +30,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CardImages } from '../../../shared/card-images';
 import { zoneAccepts } from '../zone-hints';
 import { CORNER_RADIUS_CM, roundedCardGeometry } from './card-shape';
+import { roundedPlane } from './rounded-rect';
 import { cardTexture, labelTexture } from './card-texture';
 
 /** A poker card (6.3 cm wide) is one scene unit wide. */
@@ -47,6 +48,8 @@ const CASCADE_EXTRA_ROWS = 3; // room below the board for cascading piles to gro
 const SELECTED_LIFT = 0.08;
 const FIT_MARGIN = 1.06;
 const TABLE_BORDER = 0.15;
+const TABLE_RADIUS = 0.4;
+const ZONE_RADIUS = 0.12;
 const COLORS = {
   table: 0xffffff,
   tableBorder: 0x3a3a3a,
@@ -134,22 +137,23 @@ export class TableScene {
 
   private addTable(grid: Grid): void {
     const { width, depth } = tableSize(grid);
-    const flat = (w: number, d: number, color: number, y: number) => {
-      const plane = new Mesh(new PlaneGeometry(w, d), new MeshBasicMaterial({ color }));
+    const flat = (w: number, d: number, radius: number, color: number, y: number) => {
+      const plane = new Mesh(roundedPlane(w, d, radius), new MeshBasicMaterial({ color }));
       plane.rotation.x = -Math.PI / 2;
       plane.position.set(-(DECK_COLUMN * grid.cellW) / 2, y, 0);
       return plane;
     };
     this.content.add(
-      flat(width + TABLE_BORDER * 2, depth + TABLE_BORDER * 2, COLORS.tableBorder, -0.02),
-      flat(width, depth, COLORS.table, -0.01),
+      // The border's corners curve around the table's, so it keeps the same width all round.
+      flat(width + TABLE_BORDER * 2, depth + TABLE_BORDER * 2, TABLE_RADIUS + TABLE_BORDER, COLORS.tableBorder, -0.02),
+      flat(width, depth, TABLE_RADIUS, COLORS.table, -0.01),
     );
   }
 
   private addZone(zone: Zone, grid: Grid, accepts: boolean, cards: BoardCardView[], selected: Set<string>): void {
     const { x, z } = grid.position(zone.col, zone.row);
     const mat = new Mesh(
-      new PlaneGeometry(grid.cellW - 0.2, grid.cellD - 0.5),
+      roundedPlane(grid.cellW - 0.2, grid.cellD - 0.5, ZONE_RADIUS),
       new MeshBasicMaterial({ color: accepts ? COLORS.zoneAccepts : COLORS.zone }),
     );
     mat.rotation.x = -Math.PI / 2;
