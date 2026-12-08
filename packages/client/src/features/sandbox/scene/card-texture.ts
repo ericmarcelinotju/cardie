@@ -1,6 +1,7 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import type { CardSide, CardSize, CardView } from '@tabletop/engine';
 import type { CardImages } from '../../../shared/card-images';
+import { CORNER_RADIUS_CM } from './card-shape';
 
 /** Pixels along a card's longer edge; the shorter edge follows the card's real proportions. */
 const LONG_EDGE_PX = 358;
@@ -45,9 +46,10 @@ function drawSide(side: CardSide, palette: Palette, picture: HTMLImageElement | 
   const scale = LONG_EDGE_PX / Math.max(size.width, size.height);
   const canvas = createCanvas(Math.round(size.width * scale), Math.round(size.height * scale));
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const radius = CORNER_RADIUS_CM * scale;
   ctx.fillStyle = palette.background;
-  roundRect(ctx, 0, 0, canvas.width, canvas.height, 18);
-  outline(ctx, palette === BACK ? 'rgba(255, 255, 255, 0.6)' : '#9a9a9a');
+  roundRect(ctx, 0, 0, canvas.width, canvas.height, radius);
+  outline(ctx, palette === BACK ? 'rgba(255, 255, 255, 0.6)' : '#9a9a9a', radius);
   if (picture) drawWithPicture(ctx, side, palette, picture);
   else if (palette === BACK) drawPlainBack(ctx, side);
   else drawPlain(ctx, side, palette);
@@ -89,7 +91,9 @@ function drawPlainBack(ctx: CanvasRenderingContext2D, side: CardSide) {
   const { width, height } = ctx.canvas;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
   ctx.lineWidth = 4;
-  ctx.strokeRect(18, 18, width - 36, height - 36);
+  ctx.beginPath();
+  ctx.roundRect(18, 18, width - 36, height - 36, 8);
+  ctx.stroke();
   ctx.fillStyle = BACK.ink;
   ctx.textAlign = 'center';
   ctx.font = 'bold 30px system-ui, sans-serif';
@@ -122,12 +126,12 @@ function drawCover(ctx: CanvasRenderingContext2D, picture: HTMLImageElement) {
 
 const inkFor = (title: string, palette: Palette) => (palette !== BACK && /[♥♦]/.test(title) ? '#c62828' : palette.ink);
 
-function outline(ctx: CanvasRenderingContext2D, color: string) {
+function outline(ctx: CanvasRenderingContext2D, color: string, radius: number) {
   const { width, height } = ctx.canvas;
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.roundRect(2, 2, width - 4, height - 4, 16);
+  ctx.roundRect(2, 2, width - 4, height - 4, Math.max(0, radius - 2));
   ctx.stroke();
 }
 

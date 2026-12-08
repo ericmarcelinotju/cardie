@@ -7,7 +7,6 @@ import {
   type Zone,
 } from '@tabletop/engine';
 import {
-  BoxGeometry,
   Color,
   EdgesGeometry,
   Group,
@@ -24,15 +23,18 @@ import {
   TOUCH,
   Vector2,
   WebGLRenderer,
+  type BufferGeometry,
   type Object3D,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CardImages } from '../../../shared/card-images';
 import { zoneAccepts } from '../zone-hints';
+import { CORNER_RADIUS_CM, roundedCardGeometry } from './card-shape';
 import { cardTexture, labelTexture } from './card-texture';
 
 /** A poker card (6.3 cm wide) is one scene unit wide. */
 const UNITS_PER_CM = 1 / DEFAULT_CARD_SIZE.width;
+const CORNER_RADIUS = CORNER_RADIUS_CM * UNITS_PER_CM;
 /** Space around the largest card in each grid cell, for the zone label and some breathing room. */
 const CELL_MARGIN = { w: 0.6, d: 0.8 };
 const CARD_THICKNESS = 0.012;
@@ -72,7 +74,7 @@ export class TableScene {
   private readonly controls: OrbitControls;
   private readonly content = new Group();
   /** Shared by every card of the same size; never disposed while the scene lives. */
-  private readonly cardGeometries = new Map<string, BoxGeometry>();
+  private readonly cardGeometries = new Map<string, BufferGeometry>();
   private readonly seenCards = new Set<string>();
   private pickables: Pickable[] = [];
   private fittedLayout = '';
@@ -173,7 +175,7 @@ export class TableScene {
     const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
     const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp, this.images) });
     if (selected) top.color.setHex(COLORS.selected);
-    const mesh = new Mesh(this.cardGeometry(card.size), [edge, edge, top, edge, edge, edge]);
+    const mesh = new Mesh(this.cardGeometry(card.size), [top, edge]);
     const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
     const isNew = !this.seenCards.has(card.id);
     mesh.position.set(x, isNew ? restingY + DROP_HEIGHT : restingY, z);
@@ -185,12 +187,12 @@ export class TableScene {
     this.pickables.push(mesh);
   }
 
-  private cardGeometry(size: CardSize): BoxGeometry {
+  private cardGeometry(size: CardSize): BufferGeometry {
     const key = `${size.width}x${size.height}`;
     let geometry = this.cardGeometries.get(key);
     if (!geometry) {
       const { w, d } = footprint(size);
-      geometry = new BoxGeometry(w, CARD_THICKNESS, d);
+      geometry = roundedCardGeometry(w, d, CARD_THICKNESS, CORNER_RADIUS);
       this.cardGeometries.set(key, geometry);
     }
     return geometry;
@@ -213,7 +215,7 @@ export class TableScene {
       ),
     });
     const { w, d } = footprint(deck.cardSize);
-    const stack = new Mesh(new BoxGeometry(w, height, d), [edge, edge, top, edge, edge, edge]);
+    const stack = new Mesh(roundedCardGeometry(w, d, height, CORNER_RADIUS), [top, edge]);
     stack.position.set(x, height / 2, z);
     this.content.add(stack, this.label([deck.name, `${deck.count}`], x, z + d / 2 + 0.25, false));
   }
@@ -248,7 +250,7 @@ export class TableScene {
     for (const child of [...this.content.children]) {
       this.content.remove(child);
       const mesh = child as Mesh;
-      const shared = [...this.cardGeometries.values()].includes(mesh.geometry as BoxGeometry);
+      const shared = [...this.cardGeometries.values()].includes(mesh.geometry);
       if (!shared) mesh.geometry?.dispose();
     }
     this.pickables = [];
