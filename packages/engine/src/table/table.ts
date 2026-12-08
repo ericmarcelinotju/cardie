@@ -1,4 +1,4 @@
-import { Board, type PlayerId } from '../board/board';
+import { Board, turn, type PlacedCard, type PlayerId } from '../board/board';
 import type { BoardLayout, ZoneId } from '../board/board-layout';
 import { hideCard, showCard, type Card, type CardId, type CardSide } from '../card/card';
 import { Deck, type DeckId } from '../deck/deck';
@@ -134,7 +134,7 @@ export class Table {
     const group = cards as Card[];
 
     const faceUp = board.findZone(zoneId)?.faceUp ?? true;
-    const placed = group.map((card) => ({ card, faceUp, placedBy: actor }));
+    const placed = group.map((card) => ({ card, faceUp, placedBy: actor, rotation: 0 as const }));
     const allowed = board.checkPlacement({
       cards: placed,
       zoneId,
@@ -208,12 +208,27 @@ export class Table {
 
   /** Turns a board card over. Only the host or the player who placed it may flip it. */
   flipCard(actor: PlayerId, cardId: CardId): TableResult {
-    if (this.phase !== 'playing') return fail('WRONG_PHASE');
-    const placed = this.board?.locate(cardId)?.placed;
-    if (!placed) return fail('CARD_NOT_ON_BOARD');
-    if (actor !== this.hostId && actor !== placed.placedBy) return fail('NOT_ALLOWED_TO_FLIP');
-    placed.faceUp = !placed.faceUp;
+    const found = this.handledCard(actor, cardId);
+    if ('error' in found) return fail(found.error);
+    found.placed.faceUp = !found.placed.faceUp;
     return ok();
+  }
+
+  /** Turns a board card a quarter turn on the table, e.g. to mark it used. Same permission as flipping. */
+  rotateCard(actor: PlayerId, cardId: CardId, direction: 1 | -1): TableResult {
+    const found = this.handledCard(actor, cardId);
+    if ('error' in found) return fail(found.error);
+    found.placed.rotation = turn(found.placed.rotation, direction);
+    return ok();
+  }
+
+  /** A board card the actor may flip or rotate: the host's, or the player's who placed it. */
+  private handledCard(actor: PlayerId, cardId: CardId): { placed: PlacedCard } | { error: TableError } {
+    if (this.phase !== 'playing') return { error: 'WRONG_PHASE' };
+    const placed = this.board?.locate(cardId)?.placed;
+    if (!placed) return { error: 'CARD_NOT_ON_BOARD' };
+    if (actor !== this.hostId && actor !== placed.placedBy) return { error: 'NOT_ALLOWED_TO_HANDLE' };
+    return { placed };
   }
 
   viewFor(viewer: PlayerId): TableView {
@@ -250,6 +265,7 @@ export class Table {
           ...(visible ? showCard(placed.card) : hideCard(placed.card)),
           faceUp: placed.faceUp,
           placedBy: placed.placedBy,
+          rotation: placed.rotation,
         };
       });
     }
@@ -281,7 +297,7 @@ export class Table {
     const zones = zoneIds.map((id) => board?.findZone(id));
     if (!board || zones.some((zone) => !zone)) return null;
     return zones.map((zone) => (card: Card) => {
-      if (zone && board.hasRoom(zone, 1)) board.land(zone.id, [{ card, faceUp, placedBy: dealer }], null);
+      if (zone && board.hasRoom(zone, 1)) board.land(zone.id, [{ card, faceUp, placedBy: dealer, rotation: 0 }], null);
     });
   }
 

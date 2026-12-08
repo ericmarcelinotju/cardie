@@ -1,5 +1,5 @@
 import type { BoardLayout, ZoneId } from '../board/board-layout';
-import type { PlayerId } from '../board/board';
+import type { PlayerId, Rotation } from '../board/board';
 import type { CardSide, CardView } from '../card/card';
 import type { CardSize } from '../card/card-size';
 import type { DeckId } from '../deck/deck';
@@ -26,6 +26,7 @@ export interface DeckView {
 export interface BoardCardView extends CardView {
   faceUp: boolean;
   placedBy: PlayerId;
+  rotation: Rotation;
 }
 
 export interface BoardView {

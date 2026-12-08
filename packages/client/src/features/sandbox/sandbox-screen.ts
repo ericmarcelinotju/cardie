@@ -103,7 +103,7 @@ export class SandboxScreen implements GameScreen {
     this.select(cardIds.length ? { from: 'hand', cardIds } : null);
   }
 
-  /** Shown while a board card is selected: what clicking does next, plus flip. */
+  /** Shown while a board card is selected: what clicking does next, plus flip and rotate. */
   private selectionBar(view: TableView): HTMLElement | null {
     const selection = this.selection;
     if (selection?.from !== 'board') return null;
@@ -117,6 +117,24 @@ export class SandboxScreen implements GameScreen {
         'div',
         { class: 'row' },
         el('button', { type: 'button', onClick: () => this.flip(selection.cardId) }, t.selection.flip),
+        el(
+          'button',
+          {
+            type: 'button',
+            'aria-label': t.selection.rotateLeftLabel,
+            onClick: () => this.rotate(selection.cardId, -1),
+          },
+          t.selection.rotateLeft,
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            'aria-label': t.selection.rotateRightLabel,
+            onClick: () => this.rotate(selection.cardId, 1),
+          },
+          t.selection.rotateRight,
+        ),
         el('button', { type: 'button', onClick: () => this.select(null) }, t.selection.cancel),
       ),
     );
@@ -138,6 +156,10 @@ export class SandboxScreen implements GameScreen {
         : { type: 'moveCard', cardId: selection.cardId, zoneId },
     );
     this.select(null);
+  }
+
+  private rotate(cardId: string, direction: 1 | -1): void {
+    this.connection.act({ type: 'rotateCard', cardId, direction });
   }
 
   private flip(cardId: string): void {

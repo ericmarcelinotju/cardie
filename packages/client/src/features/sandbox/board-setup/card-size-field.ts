@@ -45,11 +45,6 @@ export function cardSizeField(size: CardSize, onChange: (size: CardSize) => void
     '×',
     centimetres(size.height, s.heightCm, (height) => onChange({ ...size, height })),
     'cm',
-    el(
-      'button',
-      { type: 'button', class: 'link', onClick: () => onChange({ width: size.height, height: size.width }) },
-      s.turnSideways,
-    ),
   );
 }
 

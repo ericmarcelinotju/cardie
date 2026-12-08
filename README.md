@@ -14,7 +14,8 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 3. **Hands** — every player sees their own hand; others see only how many cards you hold.
 4. **Board** — before the game starts the host sets up the board's zones (position, capacity, face up/down,
    host-only, accepted card tags). After **Start game** the layout is locked and cards can only go into those zones.
-   Face-down cards are visible only to the player who placed them; the host or that player can flip them.
+   Face-down cards are visible only to the player who placed them; the host or that player can flip them, and
+   **rotate** them a quarter turn either way (e.g. to turn a card sideways or mark it used). Moved cards keep their rotation.
    Cards already on the board can be moved to another zone; the cards on top of them move with them.
 5. **Triggers (rules as data)** — the host adds triggers in board setup. Each fires when a card is put
    **on the table** (into an empty zone) or **on another card**, in chosen zones:
@@ -36,8 +37,8 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
    every card under _Edit cards_ and can upload a picture for either side (resized in the browser to a small JPEG).
    Pictures are sent to each player once, not with every update.
    **Card size** is set per deck in centimetres: pick a common size (poker, bridge, standard American/Euro, mini
-   American/Euro, tarot, jumbo, square, landscape, wide landscape), type any width × height (2–30 cm), or _Turn
-   sideways_. The table and the hand show every card in its real proportions, side by side with other decks.
+   American/Euro, tarot, jumbo, square) or type any width × height (2–30 cm). The table and the hand show every card
+   in its real proportions, side by side with other decks.
 9. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
 
 ## Run it
@@ -71,7 +72,7 @@ Client: `VITE_SERVER_URL` to point at a server on another host.
 3. Host: pick a preset (or edit zones and triggers) → **Apply board** → **Register decks** → **Start playing**.
 4. Host: **Shuffle**, then **Deal** to players or zones.
 5. Everyone: select a card in your hand (or click a card on the table), then click a zone or a card in another
-   zone to put it there. A selected table card can also be flipped (host or the player who placed it).
+   zone to put it there. A selected table card can also be flipped or rotated (host or the player who placed it).
 
 **Big Two preset:** deal 13 each, then _Start turns_. Select several hand cards (sort them by `power`) and play them
 to the Table, or Pass. Straights follow the Big Two order (3 low … 2 high).

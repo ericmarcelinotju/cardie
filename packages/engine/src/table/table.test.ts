@@ -199,9 +199,39 @@ describe('putting cards on the board', () => {
     });
     const cardId = handOf(table, GUEST)[0]?.id ?? '';
     table.playCards(GUEST, [cardId], 'room');
-    expect(table.flipCard('third', cardId)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_FLIP' });
+    expect(table.flipCard('third', cardId)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_HANDLE' });
     expect(table.flipCard(HOST, cardId)).toEqual({ ok: true });
     expect(table.viewFor('third').board?.cards.room?.[0]?.face).not.toBeNull();
+  });
+
+  it('rotates a board card in quarter turns, either way, for the host or the placer only', () => {
+    const table = playingTable([zone({ id: 'room', col: 0 }), zone({ id: 'other', col: 1 })]);
+    table.addPlayer('third', 'Third');
+    table.deal(HOST, {
+      deckId: 'main',
+      to: { kind: 'players', playerIds: [GUEST] },
+      mode: { kind: 'count', count: 1 },
+    });
+    const cardId = handOf(table, GUEST)[0]?.id ?? '';
+    table.playCards(GUEST, [cardId], 'room');
+    const rotation = () =>
+      Object.values(table.viewFor(HOST).board?.cards ?? {})
+        .flat()
+        .find((card) => card.id === cardId)?.rotation;
+    expect(table.rotateCard('third', cardId, 1)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_HANDLE' });
+    expect(rotation()).toBe(0);
+    table.rotateCard(GUEST, cardId, 1);
+    expect(rotation()).toBe(90);
+    table.rotateCard(HOST, cardId, -1);
+    table.rotateCard(HOST, cardId, -1);
+    expect(rotation()).toBe(270);
+    table.moveCard(GUEST, cardId, 'other');
+    expect(rotation()).toBe(270);
+  });
+
+  it('rotates through the command boundary, clockwise by default', () => {
+    expect(TableCommandSchema.parse({ type: 'rotateCard', cardId: 'main:1' })).toMatchObject({ direction: 1 });
+    expect(TableCommandSchema.safeParse({ type: 'rotateCard', cardId: 'main:1', direction: 2 }).success).toBe(false);
   });
 });
 

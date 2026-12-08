@@ -7,9 +7,9 @@ describe('card size presets', () => {
     for (const size of Object.values(CARD_SIZES)) expect(CardSizeSchema.safeParse(size).success).toBe(true);
   });
 
-  it('include square and landscape cards', () => {
+  it('are portrait or square; sideways cards come from rotating them', () => {
     expect(Object.values(CARD_SIZES).some((s) => s.width === s.height)).toBe(true);
-    expect(Object.values(CARD_SIZES).some((s) => s.width > s.height)).toBe(true);
+    expect(Object.values(CARD_SIZES).every((s) => s.width <= s.height)).toBe(true);
   });
 
   it('name a matching size and leave custom sizes unnamed', () => {

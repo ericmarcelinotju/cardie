@@ -14,6 +14,7 @@ import {
   LineBasicMaterial,
   LineSegments,
   MOUSE,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -176,6 +177,8 @@ export class TableScene {
     const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
     const isNew = !this.seenCards.has(card.id);
     mesh.position.set(x, isNew ? restingY + DROP_HEIGHT : restingY, z);
+    // Seen from above, a negative turn about the vertical axis is clockwise.
+    mesh.rotation.y = -MathUtils.degToRad(card.rotation);
     mesh.userData = { cardId: card.id, zoneId, restingY };
     this.seenCards.add(card.id);
     this.content.add(mesh);
@@ -353,7 +356,7 @@ function movingCards(view: TableView, selection: Selection | null): BoardCardVie
   if (selection.from === 'hand') {
     return view.hand
       .filter((card) => selection.cardIds.includes(card.id))
-      .map((card) => ({ ...card, faceUp: true, placedBy: view.you }));
+      .map((card) => ({ ...card, faceUp: true, placedBy: view.you, rotation: 0 as const }));
   }
   const pile = view.board?.cards[selection.zoneId] ?? [];
   const index = pile.findIndex((card) => card.id === selection.cardId);

@@ -6,11 +6,19 @@ import type { BoardLayout, Zone, ZoneId } from './board-layout';
 
 export type PlayerId = string;
 
+/** Clockwise quarter turns, as seen from above the table. */
+export type Rotation = 0 | 90 | 180 | 270;
+
 export interface PlacedCard {
   card: Card;
   faceUp: boolean;
   placedBy: PlayerId;
+  rotation: Rotation;
 }
+
+/** Turns a rotation by a quarter turn clockwise (1) or anticlockwise (-1). */
+export const turn = (rotation: Rotation, direction: 1 | -1): Rotation =>
+  ((rotation + 90 * direction + 360) % 360) as Rotation;
 
 export type PlacementError = 'UNKNOWN_ZONE' | 'ZONE_HOST_ONLY' | 'ZONE_FULL' | 'ZONE_REJECTS_CARD' | 'RULE_BROKEN';
 

@@ -26,6 +26,12 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pass') }),
   z.object({ type: z.literal('moveCard'), cardId: CardIdSchema, zoneId: IdSchema }),
   z.object({ type: z.literal('flipCard'), cardId: CardIdSchema }),
+  z.object({
+    type: z.literal('rotateCard'),
+    cardId: CardIdSchema,
+    /** 1 = clockwise, -1 = anticlockwise. */
+    direction: z.union([z.literal(1), z.literal(-1)]).default(1),
+  }),
 ]);
 export type TableCommand = z.infer<typeof TableCommandSchema>;
 export type TableCommandInput = z.input<typeof TableCommandSchema>;
@@ -52,5 +58,7 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.moveCard(actor, command.cardId, command.zoneId);
     case 'flipCard':
       return table.flipCard(actor, command.cardId);
+    case 'rotateCard':
+      return table.rotateCard(actor, command.cardId, command.direction);
   }
 }
