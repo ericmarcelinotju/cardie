@@ -3,7 +3,7 @@
 A small, generic web tabletop for playtesting card and board games online with friends.
 Every game is **data**, not code: a board of zones, decks, **triggers**, **combinations** and an optional **turn setup**.
 Presets: **Big Two** (2–4 players), **Spider Solitaire** (one suit), a standard 52-card table and a blank table.
-Demon King's Journey comes next.
+[Demon King's Journey](https://github.com/ericmarcelinotju/demon-king-journey) comes next, as a preset built from that game's data.
 Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 
 ## What it does
@@ -46,7 +46,7 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 Requires Node 22+.
 
 ```bash
-cd app
+cd cardie
 npm install
 npm run build      # build the web client
 npm start          # server + client on http://localhost:2567
