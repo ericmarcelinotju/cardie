@@ -1,4 +1,4 @@
-import type { ZoneDisplay, ZoneInput } from '@tabletop/engine';
+import type { ZoneDisplay, ZoneInput, ZoneTake } from '@tabletop/engine';
 import { el } from '../../../shared/dom';
 import { t } from '../../../shared/i18n';
 import { numberField, selectField, splitList, textField, toggleField } from './form-fields';
@@ -14,8 +14,8 @@ export function zoneEditor(zones: ZoneInput[], onChange: (zones: ZoneInput[]) =>
   const header = el(
     'tr',
     {},
-    ...[s.zoneId, s.zoneName, s.col, s.row, s.capacity, s.faceUp, s.hostOnly, s.tags, s.display, ''].map((label) =>
-      el('th', { scope: 'col' }, label),
+    ...[s.zoneId, s.zoneName, s.col, s.row, s.capacity, s.faceUp, s.hostOnly, s.tags, s.display, s.takeable, ''].map(
+      (label) => el('th', { scope: 'col' }, label),
     ),
   );
   const rows = zones.map((zone, index) =>
@@ -48,6 +48,7 @@ function zoneRow(zone: ZoneInput, update: (patch: Partial<ZoneInput>) => void, r
     ),
     textField((zone.acceptsTags ?? []).join(', '), s.tags, (tags) => update({ acceptsTags: splitList(tags) })),
     selectField<ZoneDisplay>(zone.display ?? 'fan', s.display, s.displays, (display) => update({ display })),
+    selectField<ZoneTake>(zone.takeable ?? 'no', s.takeable, s.takeables, (takeable) => update({ takeable })),
     el('button', { type: 'button', class: 'link', onClick: remove }, s.remove),
   ];
   return el('tr', {}, ...cells.map((cell) => el('td', {}, cell)));

@@ -6,6 +6,7 @@ import type { TableConnection } from '../../shared/network';
 import type { GameScreen } from '../session/game-screen';
 import { BoardSetupPanel } from './board-setup/board-setup-panel';
 import { DeckPanel } from './deck-panel';
+import { attackControls, battlePanel } from './battle-panel';
 import { handCounts } from './hand-counts';
 import { handPanel } from './hand-panel';
 import { rulesPanel } from './rules-panel';
@@ -75,8 +76,20 @@ export class SandboxScreen implements GameScreen {
         view,
         onStartTurns: () => this.connection.act({ type: 'startTurns' }),
         onPass: () => this.connection.act({ type: 'pass' }),
+        onEndTurn: () => this.connection.act({ type: 'endTurn' }),
       });
-      return [turns, this.selectionBar(view), handCounts(view), this.deckPanel.element, rules];
+      const players = handCounts({
+        view,
+        onAdjustScore: (playerId, delta) => this.connection.act({ type: 'adjustScore', playerId, delta }),
+        onAdjustResource: (playerId, resourceId, delta) =>
+          this.connection.act({ type: 'adjustResource', playerId, resourceId, delta }),
+      });
+      const battle = battlePanel(
+        view,
+        () => this.connection.act({ type: 'resolveAttack' }),
+        () => this.connection.act({ type: 'cancelAttack' }),
+      );
+      return [battle, turns, this.selectionBar(view), players, this.deckPanel.element, rules];
     }
     if (isHost) return [this.setupPanel.element];
     return [el('section', { class: 'panel' }, el('p', {}, t.table.waitingForHost)), rules, this.deckPanel.element];
@@ -94,6 +107,7 @@ export class SandboxScreen implements GameScreen {
         this.select(this.selection);
       },
       onPlace: (zoneId) => this.moveSelectionTo(zoneId),
+      onGive: (playerId) => this.giveSelectionTo(playerId),
     });
   }
 
@@ -108,6 +122,7 @@ export class SandboxScreen implements GameScreen {
     const selection = this.selection;
     if (selection?.from !== 'board') return null;
     const card = findBoardCard(view, selection.cardId);
+    const takeable = view.board?.layout.zones.find((zone) => zone.id === selection.zoneId)?.takeable ?? 'no';
     return el(
       'section',
       { class: 'panel selection-bar' },
@@ -116,6 +131,9 @@ export class SandboxScreen implements GameScreen {
       el(
         'div',
         { class: 'row' },
+        takeable === 'no'
+          ? null
+          : el('button', { type: 'button', onClick: () => this.take(selection.cardId) }, t.selection.take),
         el('button', { type: 'button', onClick: () => this.flip(selection.cardId) }, t.selection.flip),
         el(
           'button',
@@ -137,6 +155,50 @@ export class SandboxScreen implements GameScreen {
         ),
         el('button', { type: 'button', onClick: () => this.select(null) }, t.selection.cancel),
       ),
+      card
+        ? attackControls(view, card, (target) => {
+            this.connection.act({ type: 'attack', attackerId: card.id, target });
+            this.select(null);
+          })
+        : null,
+      card ? this.counterControls(view, card) : null,
+    );
+  }
+
+  /** Counters already on the card with ± buttons, plus a field to start a new kind (defaults to a defeat counter). */
+  private counterControls(view: TableView, card: BoardCardView): HTMLElement {
+    const adjust = (counter: string, delta: number) =>
+      this.connection.act({ type: 'adjustCounter', cardId: card.id, counter, delta });
+    const suggested = view.board?.layout.defeat[0]?.counter ?? 'damage';
+    const name = el('input', { value: suggested, 'aria-label': t.counters.name });
+    const existing = Object.entries(card.counters).map(([counter, value]) =>
+      el(
+        'div',
+        { class: 'row' },
+        el('span', {}, `${counter} ${value}`),
+        el(
+          'button',
+          { type: 'button', 'aria-label': t.counters.remove(counter), onClick: () => adjust(counter, -1) },
+          '−',
+        ),
+        el('button', { type: 'button', 'aria-label': t.counters.add(counter), onClick: () => adjust(counter, 1) }, '+'),
+      ),
+    );
+    return el(
+      'div',
+      { class: 'counters' },
+      el('h3', {}, t.counters.title),
+      ...existing,
+      el(
+        'div',
+        { class: 'row' },
+        name,
+        el(
+          'button',
+          { type: 'button', onClick: () => name.value.trim() && adjust(name.value.trim().toLowerCase(), 1) },
+          t.counters.addNew,
+        ),
+      ),
     );
   }
 
@@ -155,6 +217,18 @@ export class SandboxScreen implements GameScreen {
         ? { type: 'playCards', cardIds: selection.cardIds, zoneId }
         : { type: 'moveCard', cardId: selection.cardId, zoneId },
     );
+    this.select(null);
+  }
+
+  private giveSelectionTo(playerId: string): void {
+    const selection = this.selection;
+    if (selection?.from !== 'hand') return;
+    this.connection.act({ type: 'giveCards', cardIds: selection.cardIds, toPlayer: playerId });
+    this.select(null);
+  }
+
+  private take(cardId: string): void {
+    this.connection.act({ type: 'takeCard', cardId });
     this.select(null);
   }
 

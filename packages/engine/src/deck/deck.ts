@@ -3,6 +3,8 @@ import type { CardSize } from '../card/card-size';
 import { shuffleInPlace, type RandomSource } from '../shared/random';
 import type { DeckDefinition } from './deck-definition';
 
+type DeckRules = Pick<DeckDefinition, 'drawableBy' | 'refillFrom'>;
+
 export type DeckId = string;
 
 /** A face-down pile. The last card in `cards` is the top. */
@@ -11,6 +13,7 @@ export class Deck {
     readonly id: DeckId,
     readonly name: string,
     readonly cardSize: CardSize,
+    readonly rules: DeckRules,
     private readonly cards: Card[],
   ) {}
 
@@ -25,7 +28,8 @@ export class Deck {
       face: entry.face,
       size: definition.size,
     }));
-    return new Deck(definition.id, definition.name, definition.size, cards);
+    const { drawableBy, refillFrom } = definition;
+    return new Deck(definition.id, definition.name, definition.size, { drawableBy, refillFrom }, cards);
   }
 
   get size(): number {
@@ -38,6 +42,12 @@ export class Deck {
 
   shuffle(random: RandomSource): void {
     shuffleInPlace(this.cards, random);
+  }
+
+  /** Puts cards back under the deck and shuffles, e.g. a discard pile when the deck runs out. */
+  refill(cards: Card[], random: RandomSource): void {
+    this.cards.unshift(...cards);
+    this.shuffle(random);
   }
 
   draw(): Card | undefined {

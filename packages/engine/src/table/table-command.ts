@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PlayerId } from '../board/board';
 import { BoardLayoutSchema } from '../board/board-layout';
 import { DeckDefinitionSchema, IdSchema } from '../deck/deck-definition';
+import { AttributeNameSchema } from '../card/card';
 import { LIMITS } from '../shared/limits';
 import type { Result } from '../shared/result';
 import { DealRequestSchema } from './deal-request';
@@ -23,6 +24,42 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
     zoneId: IdSchema,
   }),
   z.object({ type: z.literal('startTurns') }),
+  z.object({
+    type: z.literal('drawCards'),
+    deckId: IdSchema,
+    count: z.int().min(1).max(LIMITS.cardsPerPlay).default(1),
+  }),
+  z.object({ type: z.literal('takeCard'), cardId: CardIdSchema }),
+  z.object({
+    type: z.literal('giveCards'),
+    cardIds: z.array(CardIdSchema).min(1).max(LIMITS.cardsPerPlay),
+    toPlayer: z.string().min(1).max(80),
+  }),
+  z.object({ type: z.literal('endTurn') }),
+  z.object({
+    type: z.literal('attack'),
+    attackerId: CardIdSchema,
+    target: z.union([z.object({ cardId: CardIdSchema }), z.object({ playerId: z.string().min(1).max(80) })]),
+  }),
+  z.object({ type: z.literal('resolveAttack') }),
+  z.object({ type: z.literal('cancelAttack') }),
+  z.object({
+    type: z.literal('adjustResource'),
+    playerId: z.string().min(1).max(80),
+    resourceId: IdSchema,
+    delta: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+  }),
+  z.object({
+    type: z.literal('adjustCounter'),
+    cardId: CardIdSchema,
+    counter: AttributeNameSchema,
+    delta: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+  }),
+  z.object({
+    type: z.literal('adjustScore'),
+    playerId: z.string().min(1).max(80),
+    delta: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+  }),
   z.object({ type: z.literal('pass') }),
   z.object({ type: z.literal('moveCard'), cardId: CardIdSchema, zoneId: IdSchema }),
   z.object({ type: z.literal('flipCard'), cardId: CardIdSchema }),
@@ -54,6 +91,26 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.startTurns(actor);
     case 'pass':
       return table.pass(actor);
+    case 'drawCards':
+      return table.drawCards(actor, command.deckId, command.count);
+    case 'takeCard':
+      return table.takeCard(actor, command.cardId);
+    case 'giveCards':
+      return table.giveCards(actor, command.cardIds, command.toPlayer);
+    case 'endTurn':
+      return table.endTurn(actor);
+    case 'attack':
+      return table.declareAttack(actor, command.attackerId, command.target);
+    case 'resolveAttack':
+      return table.resolveAttack(actor);
+    case 'cancelAttack':
+      return table.cancelAttack(actor);
+    case 'adjustResource':
+      return table.adjustResource(actor, command.playerId, command.resourceId, command.delta);
+    case 'adjustCounter':
+      return table.adjustCounter(actor, command.cardId, command.counter, command.delta);
+    case 'adjustScore':
+      return table.adjustScore(actor, command.playerId, command.delta);
     case 'moveCard':
       return table.moveCard(actor, command.cardId, command.zoneId);
     case 'flipCard':

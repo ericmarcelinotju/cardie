@@ -65,7 +65,7 @@ describe('card put on another card', () => {
   });
 
   it('moves a run with the cards on top of it and reveals the card left behind', () => {
-    const zones = [zone({ id: 'a', col: 0 }), zone({ id: 'b', col: 1 })];
+    const zones = [zone({ id: 'a', col: 0, display: 'cascade' }), zone({ id: 'b', col: 1, display: 'cascade' })];
     const table = tableWith(zones, [descendingSameSuit], [1, 6, 5, 7]);
     const deal = (zoneId: string, count: number, faceUp: boolean) =>
       table.deal(HOST, {
@@ -84,7 +84,7 @@ describe('card put on another card', () => {
   });
 
   it('refuses to move a group that is not a run', () => {
-    const zones = [zone({ id: 'a', col: 0 }), zone({ id: 'b', col: 1 })];
+    const zones = [zone({ id: 'a', col: 0, display: 'cascade' }), zone({ id: 'b', col: 1, display: 'cascade' })];
     const table = tableWith(zones, [descendingSameSuit], [6, 2, 7]);
     table.deal(HOST, {
       deckId: 'main',

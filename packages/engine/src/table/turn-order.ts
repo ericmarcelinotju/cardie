@@ -5,11 +5,14 @@ export interface TurnView {
   current: PlayerId | null;
   /** Who played last this round; null at the start of a round. */
   lastPlayer: PlayerId | null;
+  /** 1 = seat order, -1 = reversed. */
+  direction: 1 | -1;
 }
 
 /** Seat-order turns with rounds: a round ends when everyone but the last player has passed in a row. */
 export class TurnOrder {
   private index: number;
+  private direction: 1 | -1 = 1;
   private lastPlayer: PlayerId | null = null;
   private passesInRow = 0;
 
@@ -60,11 +63,42 @@ export class TurnOrder {
     }
   }
 
+  /** The next player in the current direction, without moving the turn. */
+  get next(): PlayerId | null {
+    return this.order[this.step(this.index)] ?? null;
+  }
+
+  skip(): void {
+    this.advance();
+  }
+
+  reverse(): void {
+    this.direction = this.direction === 1 ? -1 : 1;
+  }
+
+  /** Starts a fresh round led by `player`, e.g. the winner of a trick. */
+  leadWith(player: PlayerId): void {
+    const index = this.order.indexOf(player);
+    if (index !== -1) this.index = index;
+    this.lastPlayer = null;
+    this.passesInRow = 0;
+  }
+
   view(): TurnView {
-    return { order: [...this.order], current: this.current, lastPlayer: this.lastPlayer };
+    return {
+      order: [...this.order],
+      current: this.current,
+      lastPlayer: this.lastPlayer,
+      direction: this.direction,
+    };
   }
 
   private advance(): void {
-    this.index = (this.index + 1) % Math.max(1, this.order.length);
+    this.index = this.step(this.index);
+  }
+
+  private step(index: number): number {
+    const count = Math.max(1, this.order.length);
+    return (index + this.direction + count) % count;
   }
 }

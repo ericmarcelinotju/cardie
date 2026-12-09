@@ -18,6 +18,8 @@ export * from './trigger/trigger';
 export * from './trigger/combination';
 export * from './board/turn-config';
 export * from './table/turn-order';
+export * from './table/tricks';
+export * from './table/combat';
 export * from './trigger/trigger-rules';
 export * from './session/game-module';
 export * from './session/game-session';

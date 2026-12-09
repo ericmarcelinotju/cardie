@@ -1,4 +1,12 @@
-import type { Combination, Condition, Effect, Trigger, TurnConfig } from '@tabletop/engine';
+import type {
+  BasicCondition,
+  BoardLayout,
+  Combination,
+  Condition,
+  Effect,
+  Trigger,
+  TurnConfig,
+} from '@tabletop/engine';
 import { t } from '../../shared/i18n';
 
 const runOf = (step: -1 | 1, attribute: string, sameAttribute?: string) =>
@@ -10,11 +18,22 @@ export const formatAttributes = (attributes: Record<string, string | number>) =>
     .join(', ');
 
 export function describeCondition(condition: Condition): string {
+  if (condition.check === 'anyOf') return `${condition.options.map(describeBasicCondition).join(', or ')}`;
+  return describeBasicCondition(condition);
+}
+
+function describeBasicCondition(condition: BasicCondition): string {
   switch (condition.check) {
-    case 'compareWithCovered':
-      return `its ${condition.attribute} is ${t.triggers.relations[condition.relation]} the covered card's`;
+    case 'compareWithCovered': {
+      const other = condition.coveredAttribute ?? condition.attribute;
+      return `its ${condition.attribute} is ${t.triggers.relations[condition.relation]} the covered card's${other === condition.attribute ? '' : ` ${other}`}`;
+    }
+    case 'canAfford':
+      return `the player has enough ${condition.resource} to pay its ${condition.attribute}`;
     case 'attributeIs':
       return `its ${condition.attribute} is ${condition.value}`;
+    case 'coveredIs':
+      return `the covered card's ${condition.attribute} is ${condition.value}`;
     case 'movedAsRun':
       return `cards moved together run ${runOf(condition.step, condition.attribute, condition.sameAttribute)}`;
     case 'combination':
@@ -36,6 +55,20 @@ export function describeEffect(effect: Effect): string {
       return `move the previous cards to ${effect.toZone}`;
     case 'collectRun':
       return `move a run of ${effect.length} (${runOf(effect.step, effect.attribute, effect.sameAttribute)}) to ${effect.toZone}`;
+    case 'pay':
+      return `the player pays its ${effect.attribute} in ${effect.resource}`;
+    case 'moveLandedTo':
+      return `move the played cards to ${effect.toZone}`;
+    case 'draw':
+      return `the player draws ${effect.count} from ${effect.deckId}`;
+    case 'changeResource':
+      return `${t.setup.whoChanges[effect.who]} ${effect.amount < 0 ? 'loses' : 'gains'} ${Math.abs(effect.amount)} ${effect.resource}`;
+    case 'skipNextPlayer':
+      return 'the next player is skipped';
+    case 'reverseTurnOrder':
+      return 'play changes direction';
+    case 'nextPlayerDraws':
+      return `the next player draws ${effect.count} from ${effect.deckId}${effect.andSkips ? ' and is skipped' : ''}`;
   }
 }
 
@@ -47,6 +80,7 @@ export function describeTrigger(trigger: Trigger): string[] {
       .filter(Boolean)
       .join(' · '),
     ...trigger.require.map((condition) => `${t.triggers.onlyIf} ${describeCondition(condition)}`),
+    ...(trigger.when ?? []).map((condition) => `${t.triggers.when} ${describeCondition(condition)}`),
     ...trigger.then.map((effect) => `${t.triggers.then} ${describeEffect(effect)}`),
   ];
 }
@@ -62,6 +96,30 @@ export function describeCombination(combination: Combination): string {
   return `${combination.name}: ${parts.join(', ')}`;
 }
 
+/** Resource starting values and income, then defeat rules. */
+export function describeResources(layout: BoardLayout): string[] {
+  return [
+    ...layout.resources.map(
+      (r) =>
+        t.turns.resource(r.name, r.start) +
+        (r.eachTurn ? t.turns.resourceEachTurn(r.eachTurn.mode, r.eachTurn.amount) : ''),
+    ),
+    ...layout.resources.flatMap((r) => (r.loseAt === undefined ? [] : [t.turns.loseAt(r.name, r.loseAt)])),
+    ...layout.defeat.map((rule) => t.turns.defeat(rule.counter, rule.attribute, rule.toZone)),
+    ...(layout.combat
+      ? [
+          t.turns.combat(
+            layout.combat.attack,
+            layout.combat.defense.upright,
+            layout.combat.defense.turned,
+            layout.combat.zones.join(', '),
+          ),
+          t.turns.combatOutcome(layout.combat.destroyTo, layout.combat.damage),
+        ]
+      : []),
+  ];
+}
+
 export function describeTurns(turns: TurnConfig): string[] {
   const first = turns.firstPlayer;
   return [
@@ -70,8 +128,15 @@ export function describeTurns(turns: TurnConfig): string[] {
       : first.rule === 'holding'
         ? t.turns.firstPlayerHolding(formatAttributes(first.attributes))
         : t.turns.firstPlayerLowest(first.attribute),
-    turns.allowPass ? t.turns.allowPass : null,
+    turns.allowPass ? (turns.leaderMustPlay ? t.turns.allowPass : t.turns.allowPassAnyone) : null,
     turns.whenAllPass ? t.turns.whenAllPass(turns.whenAllPass.clearZones.join(', '), turns.whenAllPass.toZone) : null,
     turns.winWhenHandEmpty ? t.turns.winWhenHandEmpty : null,
+    turns.endTurn === 'manual' ? t.turns.manualEnd : null,
+    turns.drawsPerTurn ? t.turns.drawsPerTurn(turns.drawsPerTurn) : null,
+    turns.tricks ? t.turns.tricks(turns.tricks.zone, turns.tricks.follow, turns.tricks.rank) : null,
+    turns.tricks?.trump
+      ? t.turns.trump(formatAttributes({ [turns.tricks.trump.attribute]: turns.tricks.trump.value }))
+      : null,
+    turns.tricks?.points ? t.turns.trickPoints(turns.tricks.points) : null,
   ].filter((line): line is string => line !== null);
 }

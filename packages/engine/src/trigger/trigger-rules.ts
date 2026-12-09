@@ -1,6 +1,6 @@
 import { sideOf, type AttributeValue, type Attributes, type Card } from '../card/card';
 import { beats, classify, type Combination } from './combination';
-import type { Condition, Relation, Trigger, TriggerEvent } from './trigger';
+import type { BasicCondition, Condition, Relation, Trigger, TriggerEvent } from './trigger';
 
 /** A card with the side it lands or lies on; rules read the side their trigger chooses. */
 export interface ShownCard {
@@ -20,6 +20,8 @@ export interface Landing {
   firstInZone: boolean;
   /** The player's hand before this play (empty for moves on the board); hands always show the front. */
   hand: Card[];
+  /** The acting player's resources, e.g. { mana: 3 }; empty for deals. */
+  resources: Record<string, number>;
 }
 
 export interface RuleBook {
@@ -36,14 +38,19 @@ export function triggersFor({ triggers }: RuleBook, landing: Landing): Trigger[]
   );
 }
 
-export function isSatisfied(rules: RuleBook, trigger: Trigger, landing: Landing): boolean {
+function allHold(rules: RuleBook, trigger: Trigger, conditions: Condition[], landing: Landing): boolean {
   const read = (shown: ShownCard) => sideOf(shown.card, shown.faceUp, trigger.side).attributes;
-  return trigger.require.every((condition) => holds(rules, condition, landing, read));
+  return conditions.every((condition) => holds(rules, condition, landing, read));
+}
+
+/** The trigger's effects should fire: its requirements and its `when` conditions hold. */
+export function isSatisfied(rules: RuleBook, trigger: Trigger, landing: Landing): boolean {
+  return allHold(rules, trigger, [...trigger.require, ...trigger.when], landing);
 }
 
 /** The first trigger whose requirements this landing breaks. */
 export function brokenTrigger(rules: RuleBook, landing: Landing): Trigger | undefined {
-  return triggersFor(rules, landing).find((trigger) => !isSatisfied(rules, trigger, landing));
+  return triggersFor(rules, landing).find((trigger) => !allHold(rules, trigger, trigger.require, landing));
 }
 
 export function isRun(cards: Attributes[], attribute: string, step: 1 | -1, sameAttribute?: string): boolean {
@@ -61,16 +68,31 @@ function holds(
   landing: Landing,
   read: (shown: ShownCard) => Attributes,
 ): boolean {
+  if (condition.check === 'anyOf') return condition.options.some((option) => holdsBasic(rules, option, landing, read));
+  return holdsBasic(rules, condition, landing, read);
+}
+
+function holdsBasic(
+  rules: RuleBook,
+  condition: BasicCondition,
+  landing: Landing,
+  read: (shown: ShownCard) => Attributes,
+): boolean {
   const cards = landing.cards.map(read);
   const placed = cards[0];
   if (!placed) return false;
   switch (condition.check) {
     case 'compareWithCovered': {
       const covered = landing.covered && read(landing.covered);
-      return !!covered && relates(placed[condition.attribute], covered[condition.attribute], condition.relation);
+      const other = covered?.[condition.coveredAttribute ?? condition.attribute];
+      return !!covered && relates(placed[condition.attribute], other, condition.relation);
     }
     case 'attributeIs':
       return placed[condition.attribute] === condition.value;
+    case 'canAfford':
+      return sumOf(cards, condition.attribute) <= (landing.resources[condition.resource] ?? 0);
+    case 'coveredIs':
+      return !!landing.covered && read(landing.covered)[condition.attribute] === condition.value;
     case 'movedAsRun':
       return isRun(cards, condition.attribute, condition.step, condition.sameAttribute);
     case 'combination': {
@@ -91,6 +113,14 @@ function holds(
       return !landing.firstInZone || !lowest || placedCards.includes(lowest);
     }
   }
+}
+
+/** Adds up a numeric attribute; cards without it count as 0. */
+export function sumOf(cards: Attributes[], attribute: string): number {
+  return cards.reduce((sum, card) => {
+    const value = card[attribute];
+    return sum + (typeof value === 'number' ? value : 0);
+  }, 0);
 }
 
 /** Lowest by the card's front, as seen in hands. */
@@ -118,5 +148,9 @@ function relates(value: AttributeValue | undefined, other: AttributeValue | unde
       return value < other;
     case 'higher':
       return value > other;
+    case 'atMost':
+      return value <= other;
+    case 'atLeast':
+      return value >= other;
   }
 }

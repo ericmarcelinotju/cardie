@@ -13,6 +13,7 @@ export interface HandPanelProps {
   onToggle(cardId: string): void;
   onSortBy(attribute: string | null): void;
   onPlace(zoneId: string): void;
+  onGive(playerId: string): void;
 }
 
 /** Your hand: select one or more cards, then put them down together. */
@@ -24,6 +25,7 @@ export function handPanel({
   onToggle,
   onSortBy,
   onPlace,
+  onGive,
 }: HandPanelProps): HTMLElement {
   const selected = new Set(selectedCardIds);
   const cards = sorted(view.hand, sortBy).map((card) =>
@@ -50,11 +52,9 @@ export function handPanel({
       sortPicker(view.hand, sortBy, onSortBy),
     ),
     view.hand.length === 0 ? el('p', { class: 'muted' }, t.hand.empty) : el('div', { class: 'hand-cards' }, ...cards),
-    first
-      ? placeControls(view, first, selected.size, onPlace)
-      : view.hand.length > 0
-        ? el('p', { class: 'muted' }, t.hand.hint)
-        : null,
+    first ? placeControls(view, first, selected.size, onPlace) : null,
+    first ? giveControls(view, selected.size, onGive) : null,
+    first ? null : view.hand.length > 0 ? el('p', { class: 'muted' }, t.hand.hint) : null,
   );
 }
 
@@ -91,6 +91,24 @@ function placeControls(view: TableView, card: CardView, count: number, onPlace: 
       { type: 'button', class: 'primary', disabled: zones.length === 0, onClick: () => onPlace(select.value) },
       t.hand.place(count),
     ),
+  );
+}
+
+/** Pass the selected cards to another player (e.g. three cards in Hearts, or a Go Fish answer). */
+function giveControls(view: TableView, count: number, onGive: (playerId: string) => void): HTMLElement | null {
+  const others = view.players.filter((p) => p.id !== view.you);
+  if (others.length === 0) return null;
+  const select = el(
+    'select',
+    { id: 'give-player', 'aria-label': t.hand.giveTo },
+    ...others.map((p) => el('option', { value: p.id }, p.nickname)),
+  );
+  return el(
+    'div',
+    { class: 'row' },
+    el('label', { for: 'give-player' }, t.hand.giveTo),
+    select,
+    el('button', { type: 'button', onClick: () => onGive(select.value) }, t.hand.give(count)),
   );
 }
 
