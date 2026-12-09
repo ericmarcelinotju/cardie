@@ -177,7 +177,7 @@ export class TableScene {
 
   private addCard(card: BoardCardView, zoneId: string, x: number, z: number, stackIndex: number, selected: boolean) {
     const edge = new MeshBasicMaterial({ color: COLORS.cardEdge });
-    const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp, this.images) });
+    const top = new MeshBasicMaterial({ map: cardTexture(card, !card.faceUp, this.images, card.counters) });
     if (selected) top.color.setHex(COLORS.selected);
     const mesh = new Mesh(this.cardGeometry(card.size), [top, edge]);
     const restingY = CARD_THICKNESS * (stackIndex + 1) + (selected ? SELECTED_LIFT : 0);
@@ -362,7 +362,7 @@ function movingCards(view: TableView, selection: Selection | null): BoardCardVie
   if (selection.from === 'hand') {
     return view.hand
       .filter((card) => selection.cardIds.includes(card.id))
-      .map((card) => ({ ...card, faceUp: true, placedBy: view.you, rotation: 0 as const }));
+      .map((card) => ({ ...card, faceUp: true, placedBy: view.you, rotation: 0 as const, counters: {} }));
   }
   const pile = view.board?.cards[selection.zoneId] ?? [];
   const index = pile.findIndex((card) => card.id === selection.cardId);

@@ -13,8 +13,8 @@ import type { BoardCardView, BoardView, TablePhase, TableView } from './table-vi
 import { TurnOrder } from './turn-order';
 import { AssetStore } from './asset-store';
 import type { TurnConfig } from '../board/turn-config';
-import { hasAttributes, lowestBy } from '../trigger/trigger-rules';
-import type { TurnEffect } from '../trigger/trigger';
+import { hasAttributes, lowestBy, sumOf } from '../trigger/trigger-rules';
+import type { TableEffect } from '../trigger/trigger';
 import { trickWinner } from './tricks';
 
 interface Player {
@@ -24,6 +24,7 @@ interface Player {
   connected: boolean;
   score: number;
   tricks: number;
+  resources: Record<string, number>;
 }
 
 /** What the current player has done this turn. */
@@ -31,7 +32,7 @@ interface TurnProgress {
   played: boolean;
   draws: number;
   /** Turn effects of plays made this turn, applied when a manual turn ends. */
-  effects: TurnEffect[];
+  effects: TableEffect[];
 }
 
 const freshTurn = (): TurnProgress => ({ played: false, draws: 0, effects: [] });
@@ -59,7 +60,8 @@ export class Table {
   addPlayer(id: PlayerId, nickname: string): TableResult {
     if (this.players.has(id)) return fail('PLAYER_EXISTS');
     if (this.players.size >= LIMITS.maxPlayers) return fail('TABLE_FULL');
-    this.players.set(id, { id, nickname, hand: new Hand(), connected: true, score: 0, tricks: 0 });
+    const resources = this.startingResources();
+    this.players.set(id, { id, nickname, hand: new Hand(), connected: true, score: 0, tricks: 0, resources });
     this.hostId ??= id;
     return ok();
   }
@@ -83,6 +85,7 @@ export class Table {
     const denied = this.requireHostIn(actor, 'setup');
     if (denied) return denied;
     this.board = new Board(layout);
+    this.players.forEach((player) => (player.resources = this.startingResources()));
     return ok();
   }
 
@@ -151,17 +154,19 @@ export class Table {
     if (trickRefusal) return fail(trickRefusal);
 
     const faceUp = board.findZone(zoneId)?.faceUp ?? true;
-    const placed = group.map((card) => ({ card, faceUp, placedBy: actor, rotation: 0 as const }));
+    const placed = group.map((card) => ({ card, faceUp, placedBy: actor, rotation: 0 as const, counters: {} }));
+    const resources = this.players.get(actor)?.resources ?? {};
     const allowed = board.checkPlacement({
       cards: placed,
       zoneId,
       byHost: actor === this.hostId,
       hand: [...hand.list()],
+      resources,
     });
     if (!allowed.ok) return allowed;
     group.forEach((card) => hand.take(card.id));
-    const effects = board.land(zoneId, placed, null);
-    this.afterPlay(actor, effects);
+    const effects = board.land(zoneId, placed, null, resources);
+    this.afterPlay(actor, effects, group);
     this.resolveTrick(zoneId);
     return ok();
   }
@@ -236,6 +241,33 @@ export class Table {
     return ok();
   }
 
+  /** Changes a player's resource (mana, life…): the host for anyone, a player for themselves. */
+  adjustResource(actor: PlayerId, playerId: PlayerId, resourceId: string, delta: number): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    if (actor !== this.hostId && actor !== playerId) return fail('NOT_ALLOWED_TO_ADJUST');
+    const player = this.players.get(playerId);
+    if (!player) return fail('UNKNOWN_PLAYER');
+    if (!(resourceId in player.resources)) return fail('UNKNOWN_RESOURCE');
+    player.resources[resourceId] = (player.resources[resourceId] ?? 0) + delta;
+    return ok();
+  }
+
+  /** Adds or removes tokens on a table card (damage, +1/+1…); a defeat rule may then remove the card. */
+  adjustCounter(actor: PlayerId, cardId: CardId, counter: string, delta: number): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    if (!this.players.has(actor)) return fail('UNKNOWN_PLAYER');
+    const board = this.board;
+    const placed = board?.locate(cardId)?.placed;
+    if (!board || !placed) return fail('CARD_NOT_ON_BOARD');
+    const next = Math.max(0, (placed.counters[counter] ?? 0) + delta);
+    const known = Object.keys(placed.counters).length;
+    if (!(counter in placed.counters) && known >= LIMITS.countersPerCard) return fail('TOO_MANY_COUNTERS');
+    if (next === 0) delete placed.counters[counter];
+    else placed.counters[counter] = next;
+    board.applyDefeat(cardId);
+    return ok();
+  }
+
   /** The host keeps score for any game: points, chips, penalty cards… */
   adjustScore(actor: PlayerId, playerId: PlayerId, delta: number): TableResult {
     const denied = this.requireHostIn(actor, 'playing');
@@ -256,7 +288,11 @@ export class Table {
     this.turns = new TurnOrder([...this.players.keys()], first);
     this.winner = null;
     this.progress = freshTurn();
-    this.players.forEach((player) => (player.tricks = 0));
+    this.players.forEach((player) => {
+      player.tricks = 0;
+      player.resources = this.startingResources();
+    });
+    this.beginTurn();
     return ok();
   }
 
@@ -270,6 +306,7 @@ export class Table {
     if (config.leaderMustPlay && turns.isLeading(actor)) return fail('LEADER_MUST_PLAY');
     const roundOver = turns.passed();
     this.progress = freshTurn();
+    this.beginTurn();
     const clearing = config.whenAllPass;
     if (roundOver && clearing) clearing.clearZones.forEach((zoneId) => this.board?.clear(zoneId, clearing.toZone));
     return ok();
@@ -302,8 +339,13 @@ export class Table {
       byHost: actor === this.hostId,
     });
     if (!allowed.ok) return allowed;
-    const effects = board.land(zoneId, board.takeFrom(from.zoneId, from.index), from.zoneId);
-    this.afterPlay(actor, effects);
+    const moved = board.takeFrom(from.zoneId, from.index);
+    const effects = board.land(zoneId, moved, from.zoneId, this.players.get(actor)?.resources ?? {});
+    this.afterPlay(
+      actor,
+      effects,
+      moved.map((placed) => placed.card),
+    );
     return ok();
   }
 
@@ -344,6 +386,7 @@ export class Table {
         isHost: player.id === this.hostId,
         score: player.score,
         tricks: player.tricks,
+        resources: { ...player.resources },
       })),
       hand: (this.players.get(viewer)?.hand.list() ?? []).map(showCard),
       decks: [...this.decks.values()].map((deck) => ({
@@ -370,6 +413,7 @@ export class Table {
           faceUp: placed.faceUp,
           placedBy: placed.placedBy,
           rotation: placed.rotation,
+          counters: { ...placed.counters },
         };
       });
     }
@@ -401,7 +445,8 @@ export class Table {
     const zones = zoneIds.map((id) => board?.findZone(id));
     if (!board || zones.some((zone) => !zone)) return null;
     return zones.map((zone) => (card: Card) => {
-      if (zone && board.hasRoom(zone, 1)) board.land(zone.id, [{ card, faceUp, placedBy: dealer, rotation: 0 }], null);
+      if (zone && board.hasRoom(zone, 1))
+        board.land(zone.id, [{ card, faceUp, placedBy: dealer, rotation: 0, counters: {} }], null);
     });
   }
 
@@ -430,7 +475,8 @@ export class Table {
     return null;
   }
 
-  private afterPlay(actor: PlayerId, effects: TurnEffect[]): void {
+  private afterPlay(actor: PlayerId, effects: TableEffect[], cards: Card[]): void {
+    this.pay(actor, effects, cards);
     const config = this.board?.layout.turns;
     if (!this.turns || !config) return;
     const emptied = this.players.get(actor)?.hand.size === 0;
@@ -441,7 +487,7 @@ export class Table {
   }
 
   /** Reversal changes who is next; skips and draws hit the player after the turn has moved on. */
-  private finishTurn(actor: PlayerId, effects: TurnEffect[]): void {
+  private finishTurn(actor: PlayerId, effects: TableEffect[]): void {
     const turns = this.turns;
     if (!turns) return;
     effects.filter((e) => e.effect === 'reverseTurnOrder').forEach(() => turns.reverse());
@@ -459,6 +505,37 @@ export class Table {
       }
     }
     this.progress = freshTurn();
+    this.beginTurn();
+  }
+
+  /** Costs are paid as the card lands, whether or not the turn then ends. */
+  private pay(actor: PlayerId, effects: TableEffect[], cards: Card[]): void {
+    const player = this.players.get(actor);
+    if (!player) return;
+    for (const effect of effects) {
+      if (effect.effect !== 'pay' || !(effect.resource in player.resources)) continue;
+      const cost = sumOf(
+        cards.map((card) => card.face.attributes),
+        effect.attribute,
+      );
+      player.resources[effect.resource] = (player.resources[effect.resource] ?? 0) - cost;
+    }
+  }
+
+  /** Each resource with an `eachTurn` rule tops up for the player whose turn it now is. */
+  private beginTurn(): void {
+    const player = this.players.get(this.turns?.current ?? '');
+    if (!player) return;
+    for (const resource of this.board?.layout.resources ?? []) {
+      const rule = resource.eachTurn;
+      if (!rule) continue;
+      const now = player.resources[resource.id] ?? resource.start;
+      player.resources[resource.id] = rule.mode === 'set' ? rule.amount : now + rule.amount;
+    }
+  }
+
+  private startingResources(): Record<string, number> {
+    return Object.fromEntries((this.board?.layout.resources ?? []).map((resource) => [resource.id, resource.start]));
   }
 
   private drawFrom(deck: Deck): Card | undefined {
@@ -508,6 +585,7 @@ export class Table {
     }
     board.clear(zoneId, tricks.toZone);
     this.progress = freshTurn();
+    this.beginTurn();
   }
 
   private requireHost(actor: PlayerId): TableResult | null {

@@ -24,6 +24,8 @@ export const LIMITS = {
   cardsPerPlay: 13,
   /** Largest single score change the host can make. */
   scoreStep: 1000,
+  resourcesPerBoard: 6,
+  countersPerCard: 6,
   /** Smallest and largest card edge, in centimetres. */
   cardSideCm: { min: 2, max: 30 },
 } as const;

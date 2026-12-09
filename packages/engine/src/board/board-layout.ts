@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TagSchema } from '../card/card';
+import { AttributeNameSchema, TagSchema } from '../card/card';
 import { IdSchema } from '../deck/deck-definition';
 import { LIMITS } from '../shared/limits';
 import { CombinationSchema } from '../trigger/combination';
@@ -40,12 +40,34 @@ export type Zone = z.infer<typeof ZoneSchema>;
 export type ZoneInput = z.input<typeof ZoneSchema>;
 export type ZoneId = string;
 
+/** A number every player has, e.g. mana or life; shown to everyone. */
+export const ResourceSchema = z.object({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(LIMITS.nameLength),
+  start: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep).default(0),
+  /** At the start of each of a player's turns: add `amount`, or set the resource to `amount`. */
+  eachTurn: z
+    .object({ mode: z.enum(['add', 'set']), amount: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep) })
+    .optional(),
+});
+export type Resource = z.infer<typeof ResourceSchema>;
+
+/** A table card whose `counter` (e.g. damage) reaches its `attribute` (e.g. defense) moves to `toZone`. */
+export const DefeatRuleSchema = z.object({
+  counter: AttributeNameSchema,
+  attribute: AttributeNameSchema,
+  toZone: IdSchema,
+});
+export type DefeatRule = z.infer<typeof DefeatRuleSchema>;
+
 export const BoardLayoutSchema = z
   .object({
     zones: z.array(ZoneSchema).min(1).max(LIMITS.zonesPerBoard),
     triggers: z.array(TriggerSchema).max(LIMITS.triggersPerBoard).default([]),
     combinations: z.array(CombinationSchema).max(LIMITS.combinationsPerBoard).default([]),
     turns: TurnConfigSchema.optional(),
+    resources: z.array(ResourceSchema).max(LIMITS.resourcesPerBoard).default([]),
+    defeat: z.array(DefeatRuleSchema).max(LIMITS.resourcesPerBoard).default([]),
   })
   .superRefine((layout, ctx) => {
     const ids = new Set<string>();
@@ -56,6 +78,16 @@ export const BoardLayoutSchema = z
       if (cells.has(cell)) ctx.addIssue({ code: 'custom', message: `two zones share grid cell ${cell}` });
       ids.add(zone.id);
       cells.add(cell);
+    }
+    const resourceIds = new Set(layout.resources.map((resource) => resource.id));
+    const named = layout.triggers.flatMap((trigger) => [
+      ...[...trigger.require, ...trigger.when]
+        .flatMap(flatten)
+        .flatMap((c) => (c.check === 'canAfford' ? [c.resource] : [])),
+      ...trigger.then.flatMap((e) => (e.effect === 'pay' ? [e.resource] : [])),
+    ]);
+    for (const id of named.filter((resource) => !resourceIds.has(resource))) {
+      ctx.addIssue({ code: 'custom', message: `a trigger names unknown resource "${id}"` });
     }
     const combinationNames = new Set(layout.combinations.map((combination) => combination.name));
     for (const trigger of layout.triggers) {
@@ -76,7 +108,7 @@ export const BoardLayoutSchema = z
       ...(allPass ? [...allPass.clearZones, allPass.toZone] : []),
       ...(tricks ? [tricks.zone, tricks.toZone] : []),
     ];
-    for (const zoneId of turnZones) {
+    for (const zoneId of [...turnZones, ...layout.defeat.map((rule) => rule.toZone)]) {
       if (!ids.has(zoneId)) ctx.addIssue({ code: 'custom', message: `turns name unknown zone "${zoneId}"` });
     }
   });

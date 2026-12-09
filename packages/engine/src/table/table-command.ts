@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PlayerId } from '../board/board';
 import { BoardLayoutSchema } from '../board/board-layout';
 import { DeckDefinitionSchema, IdSchema } from '../deck/deck-definition';
+import { AttributeNameSchema } from '../card/card';
 import { LIMITS } from '../shared/limits';
 import type { Result } from '../shared/result';
 import { DealRequestSchema } from './deal-request';
@@ -35,6 +36,18 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
     toPlayer: z.string().min(1).max(80),
   }),
   z.object({ type: z.literal('endTurn') }),
+  z.object({
+    type: z.literal('adjustResource'),
+    playerId: z.string().min(1).max(80),
+    resourceId: IdSchema,
+    delta: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+  }),
+  z.object({
+    type: z.literal('adjustCounter'),
+    cardId: CardIdSchema,
+    counter: AttributeNameSchema,
+    delta: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+  }),
   z.object({
     type: z.literal('adjustScore'),
     playerId: z.string().min(1).max(80),
@@ -79,6 +92,10 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.giveCards(actor, command.cardIds, command.toPlayer);
     case 'endTurn':
       return table.endTurn(actor);
+    case 'adjustResource':
+      return table.adjustResource(actor, command.playerId, command.resourceId, command.delta);
+    case 'adjustCounter':
+      return table.adjustCounter(actor, command.cardId, command.counter, command.delta);
     case 'adjustScore':
       return table.adjustScore(actor, command.playerId, command.delta);
     case 'moveCard':

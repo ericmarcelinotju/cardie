@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PRESETS } from '.';
 import { bigTwo } from './big-two';
 import { crazyEights } from './crazy-eights';
+import { creatureDuel } from './creature-duel';
 import { hearts } from './hearts';
 import { spiderSolitaire } from './spider';
 
@@ -175,5 +176,36 @@ describe('Hearts preset', () => {
     expect(view.players.find((p) => p.id === best.player)).toMatchObject({ tricks: 1, score: points });
     expect(view.turns?.current).toBe(best.player);
     expect(view.board?.cards.taken).toHaveLength(4);
+  });
+});
+
+describe('Creature Duel preset', () => {
+  const PLAYERS = ['p1', 'p2'];
+
+  it('pays creature costs from energy and sends a creature to the graveyard when damage reaches its defense', () => {
+    const table = presetTable(creatureDuel, PLAYERS);
+    table.deal('p1', {
+      deckId: 'creatures',
+      to: { kind: 'players', playerIds: PLAYERS },
+      mode: { kind: 'count', count: 4 },
+    });
+    table.startTurns('p1');
+    const energy = () => table.viewFor('p1').players.find((p) => p.id === 'p1')!.resources.energy;
+    expect(energy()).toBe(2);
+    const hand = table.viewFor('p1').hand;
+    const tooDear = hand.find((card) => (valueOf(card, 'cost') as number) > 2);
+    if (tooDear) expect(table.playCards('p1', [tooDear.id], 'field-1')).toMatchObject({ detail: 'Pay the cost' });
+    table.adjustResource('p1', 'p1', 'energy', 10);
+    const creature = hand[0]!;
+    expect(table.playCards('p1', [creature.id], 'field-1')).toEqual({ ok: true });
+    expect(energy()).toBe(12 - (valueOf(creature, 'cost') as number));
+    expect(table.adjustCounter('p2', creature.id, 'damage', valueOf(creature, 'defense') as number)).toEqual({
+      ok: true,
+    });
+    const cards = table.viewFor('p1').board!.cards;
+    expect(cards['field-1']).toHaveLength(0);
+    expect(cards.graveyard!.map((card) => card.id)).toEqual([creature.id]);
+    expect(table.endTurn('p1')).toEqual({ ok: true });
+    expect(table.viewFor('p1').players.find((p) => p.id === 'p2')!.resources.energy).toBe(2);
   });
 });

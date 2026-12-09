@@ -15,15 +15,25 @@ const FRONT: Palette = { background: '#ffffff', ink: '#222222' };
 const FRONT_HIDDEN: Palette = { background: '#e4e4e4', ink: '#222222' };
 const BACK: Palette = { background: '#3f5f8a', ink: '#ffffff' };
 
-/** Texture for the visible side of a card: its front if known to you, otherwise its back. */
-export function cardTexture(card: CardView, faceDown: boolean, images: CardImages): CanvasTexture {
+/**
+ * Texture for the visible side of a card: its front if known to you, otherwise its back.
+ * `counters` (e.g. { damage: 2 }) are drawn as badges along the bottom edge.
+ */
+export function cardTexture(
+  card: CardView,
+  faceDown: boolean,
+  images: CardImages,
+  counters: Record<string, number> = {},
+): CanvasTexture {
   const side = card.face ?? card.back;
   const palette = card.face ? (faceDown ? FRONT_HIDDEN : FRONT) : BACK;
   const picture = images.image(side.image);
-  const key = JSON.stringify([side, palette, picture !== null, card.size]);
+  const key = JSON.stringify([side, palette, picture !== null, card.size, counters]);
   let texture = cache.get(key);
   if (!texture) {
-    texture = new CanvasTexture(drawSide(side, palette, picture, card.size));
+    const canvas = drawSide(side, palette, picture, card.size);
+    drawCounters(canvas, counters);
+    texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     cache.set(key, texture);
   }
@@ -100,6 +110,24 @@ function drawPlainBack(ctx: CanvasRenderingContext2D, side: CardSide) {
   const rows = wrap(ctx, side.title, width / 2, height / 2 - 20, width - 70, 34);
   ctx.font = '20px system-ui, sans-serif';
   wrap(ctx, side.text, width / 2, height / 2 + 20 + rows * 34, width - 70, 24);
+}
+
+function drawCounters(canvas: HTMLCanvasElement, counters: Record<string, number>) {
+  const entries = Object.entries(counters);
+  if (entries.length === 0) return;
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const rowHeight = 40;
+  entries.forEach(([name, value], i) => {
+    const y = canvas.height - 16 - (entries.length - i) * (rowHeight + 6);
+    ctx.fillStyle = '#a86b00';
+    ctx.beginPath();
+    ctx.roundRect(12, y, canvas.width - 24, rowHeight, 20);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(`${name} ${value}`, canvas.width / 2, y + 29, canvas.width - 40);
+  });
 }
 
 /** The picture band under the title, about half the card's height. */

@@ -20,6 +20,8 @@ export interface Landing {
   firstInZone: boolean;
   /** The player's hand before this play (empty for moves on the board); hands always show the front. */
   hand: Card[];
+  /** The acting player's resources, e.g. { mana: 3 }; empty for deals. */
+  resources: Record<string, number>;
 }
 
 export interface RuleBook {
@@ -82,10 +84,13 @@ function holdsBasic(
   switch (condition.check) {
     case 'compareWithCovered': {
       const covered = landing.covered && read(landing.covered);
-      return !!covered && relates(placed[condition.attribute], covered[condition.attribute], condition.relation);
+      const other = covered?.[condition.coveredAttribute ?? condition.attribute];
+      return !!covered && relates(placed[condition.attribute], other, condition.relation);
     }
     case 'attributeIs':
       return placed[condition.attribute] === condition.value;
+    case 'canAfford':
+      return sumOf(cards, condition.attribute) <= (landing.resources[condition.resource] ?? 0);
     case 'coveredIs':
       return !!landing.covered && read(landing.covered)[condition.attribute] === condition.value;
     case 'movedAsRun':
@@ -108,6 +113,14 @@ function holdsBasic(
       return !landing.firstInZone || !lowest || placedCards.includes(lowest);
     }
   }
+}
+
+/** Adds up a numeric attribute; cards without it count as 0. */
+export function sumOf(cards: Attributes[], attribute: string): number {
+  return cards.reduce((sum, card) => {
+    const value = card[attribute];
+    return sum + (typeof value === 'number' ? value : 0);
+  }, 0);
 }
 
 /** Lowest by the card's front, as seen in hands. */
@@ -135,5 +148,9 @@ function relates(value: AttributeValue | undefined, other: AttributeValue | unde
       return value < other;
     case 'higher':
       return value > other;
+    case 'atMost':
+      return value <= other;
+    case 'atLeast':
+      return value >= other;
   }
 }

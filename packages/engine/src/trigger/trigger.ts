@@ -7,14 +7,33 @@ import { LIMITS } from '../shared/limits';
 export const TriggerEventSchema = z.enum(['onTable', 'onCard']);
 export type TriggerEvent = z.infer<typeof TriggerEventSchema>;
 
-export const RelationSchema = z.enum(['oneLower', 'oneHigher', 'lower', 'higher', 'same', 'different']);
+export const RelationSchema = z.enum([
+  'oneLower',
+  'oneHigher',
+  'lower',
+  'higher',
+  'atMost',
+  'atLeast',
+  'same',
+  'different',
+]);
 export type Relation = z.infer<typeof RelationSchema>;
 
 const StepSchema = z.union([z.literal(1), z.literal(-1)]);
 
 const basicConditions = [
-  /** The placed card's attribute compared with the card it covers (onCard only). */
-  z.object({ check: z.literal('compareWithCovered'), attribute: AttributeNameSchema, relation: RelationSchema }),
+  /**
+   * The placed card's attribute compared with the card it covers (onCard only); `coveredAttribute` compares with a
+   * different attribute of the covered card, e.g. attack at least defense.
+   */
+  z.object({
+    check: z.literal('compareWithCovered'),
+    attribute: AttributeNameSchema,
+    relation: RelationSchema,
+    coveredAttribute: AttributeNameSchema.optional(),
+  }),
+  /** The player can pay: the placed cards' `attribute` (e.g. cost) adds up to at most their `resource` (e.g. mana). */
+  z.object({ check: z.literal('canAfford'), attribute: AttributeNameSchema, resource: IdSchema }),
   z.object({ check: z.literal('attributeIs'), attribute: AttributeNameSchema, value: AttributeValueSchema }),
   /** The covered card's attribute equals a value, e.g. anything may follow an 8 (onCard only). */
   z.object({ check: z.literal('coveredIs'), attribute: AttributeNameSchema, value: AttributeValueSchema }),
@@ -63,6 +82,8 @@ export const EffectSchema = z.discriminatedUnion('effect', [
     length: z.int().min(2).max(LIMITS.cardsPerZone),
     toZone: IdSchema,
   }),
+  /** The player pays the placed cards' `attribute` (e.g. cost) from their `resource` (e.g. mana). */
+  z.object({ effect: z.literal('pay'), attribute: AttributeNameSchema, resource: IdSchema }),
   /** Turn effects (need a turn setup): the next player loses their turn, or play changes direction. */
   z.object({ effect: z.literal('skipNextPlayer') }),
   z.object({ effect: z.literal('reverseTurnOrder') }),
@@ -107,6 +128,15 @@ export const flatten = (condition: Condition): BasicCondition[] =>
 const readsCovered = (condition: BasicCondition) =>
   condition.check === 'compareWithCovered' || condition.check === 'coveredIs';
 
-export type TurnEffect = Extract<Effect, { effect: 'skipNextPlayer' | 'reverseTurnOrder' | 'nextPlayerDraws' }>;
-export const isTurnEffect = (effect: Effect): effect is TurnEffect =>
-  effect.effect === 'skipNextPlayer' || effect.effect === 'reverseTurnOrder' || effect.effect === 'nextPlayerDraws';
+/** Effects on players and turns rather than on the board; the table applies them. */
+export type TableEffect = Extract<
+  Effect,
+  { effect: 'skipNextPlayer' | 'reverseTurnOrder' | 'nextPlayerDraws' | 'pay' }
+>;
+const TABLE_EFFECTS: ReadonlySet<Effect['effect']> = new Set([
+  'skipNextPlayer',
+  'reverseTurnOrder',
+  'nextPlayerDraws',
+  'pay',
+]);
+export const isTableEffect = (effect: Effect): effect is TableEffect => TABLE_EFFECTS.has(effect.effect);

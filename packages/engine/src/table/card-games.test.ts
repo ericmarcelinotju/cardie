@@ -303,3 +303,104 @@ describe('scores', () => {
     expect(player(table, B).score).toBe(3);
   });
 });
+
+describe('cost, attack and defense cards', () => {
+  const creatures: Attributes[] = [
+    { name: 'imp', cost: 1, attack: 1, defense: 1 },
+    { name: 'wolf', cost: 2, attack: 2, defense: 2 },
+    { name: 'ogre', cost: 4, attack: 4, defense: 5 },
+    { name: 'knight', cost: 3, attack: 3, defense: 3 },
+    { name: 'bat', cost: 1, attack: 2, defense: 1 },
+    { name: 'golem', cost: 5, attack: 1, defense: 6 },
+  ];
+  const board: Partial<BoardLayoutInput> = {
+    resources: [
+      { id: 'mana', name: 'Mana', start: 0, eachTurn: { mode: 'add', amount: 2 } },
+      { id: 'life', name: 'Life', start: 20 },
+    ],
+    defeat: [{ counter: 'damage', attribute: 'defense', toZone: 'discard' }],
+    turns: { leaderMustPlay: false },
+    triggers: [
+      {
+        name: 'Pay the cost',
+        on: 'onTable',
+        zones: ['play'],
+        require: [{ check: 'canAfford', attribute: 'cost', resource: 'mana' }],
+        then: [{ effect: 'pay', attribute: 'cost', resource: 'mana' }],
+      },
+      {
+        name: 'Pay the cost',
+        on: 'onCard',
+        zones: ['play'],
+        require: [{ check: 'canAfford', attribute: 'cost', resource: 'mana' }],
+        then: [{ effect: 'pay', attribute: 'cost', resource: 'mana' }],
+      },
+      {
+        name: 'Only a strong enough attacker',
+        on: 'onCard',
+        zones: ['trick'],
+        require: [
+          { check: 'compareWithCovered', attribute: 'attack', relation: 'atLeast', coveredAttribute: 'defense' },
+        ],
+      },
+    ],
+  };
+  const resourcesOf = (table: Table, id: string) => player(table, id).resources;
+
+  it('gives each player their starting resources and the turn income', () => {
+    const table = cardTable({ board, dealt: creatures });
+    table.startTurns(A);
+    expect(resourcesOf(table, A)).toEqual({ mana: 2, life: 20 });
+    expect(resourcesOf(table, B)).toEqual({ mana: 0, life: 20 });
+  });
+
+  it('refuses a card the player cannot afford, and pays for one they can', () => {
+    const table = cardTable({ board, dealt: creatures });
+    table.startTurns(A);
+    expect(table.playCards(A, [cardIn(table, A, creatures[3]!)], 'play')).toMatchObject({ detail: 'Pay the cost' });
+    expect(table.playCards(A, [cardIn(table, A, creatures[0]!)], 'play')).toEqual({ ok: true });
+    expect(resourcesOf(table, A).mana).toBe(1);
+    expect(resourcesOf(table, B).mana).toBe(2);
+  });
+
+  it('compares the attacker’s attack with the covered card’s defense', () => {
+    const table = cardTable({ board, dealt: creatures });
+    table.giveCards(C, [cardIn(table, C, creatures[5]!)], A);
+    expect(table.playCards(B, [cardIn(table, B, creatures[1]!)], 'trick')).toEqual({ ok: true });
+    expect(table.playCards(A, [cardIn(table, A, creatures[5]!)], 'trick')).toMatchObject({
+      detail: 'Only a strong enough attacker',
+    });
+    expect(table.playCards(A, [cardIn(table, A, creatures[3]!)], 'trick')).toEqual({ ok: true });
+  });
+
+  it('lets players change their own resources and the host anyone’s', () => {
+    const table = cardTable({ board, dealt: creatures });
+    expect(table.adjustResource(B, B, 'life', -3)).toEqual({ ok: true });
+    expect(table.adjustResource(B, C, 'life', -3)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_ADJUST' });
+    expect(table.adjustResource(A, C, 'life', -5)).toEqual({ ok: true });
+    expect(table.adjustResource(A, C, 'gold', 1)).toEqual({ ok: false, error: 'UNKNOWN_RESOURCE' });
+    expect(resourcesOf(table, B).life).toBe(17);
+    expect(resourcesOf(table, C).life).toBe(15);
+  });
+
+  it('puts damage on a card and removes it once the damage reaches its defense', () => {
+    const table = cardTable({ board, dealt: creatures });
+    table.adjustResource(A, B, 'mana', 5);
+    table.playCards(B, [cardIn(table, B, creatures[1]!)], 'play');
+    const wolf = table.viewFor(A).board!.cards.play![0]!;
+    expect(table.adjustCounter(C, wolf.id, 'damage', 1)).toEqual({ ok: true });
+    expect(table.viewFor(A).board!.cards.play![0]!.counters).toEqual({ damage: 1 });
+    table.adjustCounter(C, wolf.id, 'damage', 1);
+    const cards = table.viewFor(A).board!.cards;
+    expect(cards.play).toHaveLength(0);
+    expect(cards.discard!.at(-1)).toMatchObject({ id: wolf.id, counters: {} });
+  });
+
+  it('rejects a trigger that names an unknown resource', () => {
+    const parsed = BoardLayoutSchema.safeParse({
+      zones: [zone({ id: 'play', col: 0 })],
+      triggers: [{ name: 'x', on: 'onTable', require: [{ check: 'canAfford', attribute: 'cost', resource: 'gold' }] }],
+    });
+    expect(parsed.success).toBe(false);
+  });
+});

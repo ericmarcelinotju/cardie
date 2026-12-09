@@ -17,6 +17,8 @@ export interface PlayerView {
   score: number;
   /** Tricks won since turns last started. */
   tricks: number;
+  /** Each board resource by id, e.g. { mana: 3, life: 20 }. */
+  resources: Record<string, number>;
 }
 
 export interface DeckView {
@@ -32,6 +34,7 @@ export interface BoardCardView extends CardView {
   faceUp: boolean;
   placedBy: PlayerId;
   rotation: Rotation;
+  counters: Record<string, number>;
 }
 
 export interface BoardView {

@@ -2,7 +2,10 @@
 
 A small, generic web tabletop for playtesting card and board games online with friends.
 Every game is **data**, not code: a board of zones, decks, **triggers**, **combinations** and an optional **turn setup**.
-Presets: **Big Two** (2–4 players), **Crazy Eights** (2–5), **Hearts** (4), **Spider Solitaire** (one suit), a standard
+Cards are not tied to suits and ranks: every card carries whatever **attributes** its game needs (`cost`, `attack`,
+`defense`, `tier`, `suit`…), and every rule names the attributes it reads.
+Presets: **Big Two** (2–4 players), **Crazy Eights** (2–5), **Hearts** (4), **Creature Duel** (2, an original
+cost/attack/defense game), **Spider Solitaire** (one suit), a standard
 52-card table and a blank table. Which kinds of card games it can run: [docs/game-coverage.md](docs/game-coverage.md).
 [Demon King's Journey](https://github.com/ericmarcelinotju/demon-king-journey) comes next, as a preset built from that game's data.
 Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
@@ -21,12 +24,13 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 5. **Triggers (rules as data)** — the host adds triggers in board setup. Each fires when a card is put
    **on the table** (into an empty zone) or **on another card**, in chosen zones:
    - _Only if_ checks (all must hold or the move is refused, naming the trigger): compare an attribute with the
-     covered card (one lower/higher, lower/higher, same, different), an attribute equals a value, the moved
-     cards form a run.
+     covered card's same or another attribute (one lower/higher, lower/higher, at most/at least, same, different —
+     e.g. attack at least defense), an attribute equals a value, the moved cards form a run, the player can pay the
+     cards' `cost` from a resource.
    - _Any one of_: a check made of options where one must hold, e.g. same suit, or same rank, or an 8.
    - _Effects only if_ checks gate the effects without ever refusing the move (e.g. "if it is a Queen").
    - _Then_ effects: reveal the card left behind, collect a completed run into another zone, skip the next player,
-     reverse the turn order, make the next player draw (and optionally miss their turn).
+     reverse the turn order, make the next player draw (and optionally miss their turn), the player pays the cost.
      Checks read card **attributes** (e.g. `rank`, `suit`, `color`), of the placed card or the covered one.
      Dealing fires effects but never refuses.
      More checks: the cards form a **combination**, they **beat the last play**, the first play in a zone includes a
@@ -53,8 +57,11 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
    their turn, once turns start); with `refillFrom` the discard zone is shuffled back in when it runs out, leaving its
    top card. A zone with `takeable: "top"` (or `"any"`) lets players take its top card (or any card) into their hand.
    Players can **give** selected hand cards to another player (passing in Hearts, Go Fish answers).
-10. **Scores** — every player has a public score and trick count; won tricks score automatically and the host can
-    add or take points at any time (points, chips, penalty cards).
+10. **Scores, resources and counters** — every player has a public score and trick count; won tricks score
+    automatically and the host can add or take points. A board may define **resources** every player has (energy,
+    mana, life, gold), with a starting value and an optional top-up each turn; players change their own, the host
+    anyone's. Anyone can put **counters** on a table card (damage, +1/+1…), drawn on the card; a **defeat** rule moves
+    a card away once a counter reaches one of its attributes (damage reaches defense → graveyard).
 11. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
 
 ## Run it
@@ -164,7 +171,10 @@ The setup panel's JSON box always shows the current definition, so combinations 
 See `features/sandbox/board-setup/presets/big-two.ts` for a full example. Zones sit on a grid (`col`, `row`, 0–11). `capacity: null` = unlimited. `display` is `stack`, `fan` (default)
 or `cascade` (solitaire columns). Trigger `on` is `onTable` or `onCard`; `zones: []` watches every zone;
 `side` is `shown` (default), `front` or `back`. Zones may set `takeable` (`no`, `top`, `any`); decks may set
-`drawableBy` (`host`, `anyone`) and `refillFrom` (`{ "zone": "discard", "keepTop": 1 }`). A deck's `size` is in centimetres (default poker, 6.3 × 8.8). A `back` may be just a title string. A picture (`image`) is a PNG/JPEG/WebP
+`drawableBy` (`host`, `anyone`) and `refillFrom` (`{ "zone": "discard", "keepTop": 1 }`). A board may set
+`resources` (`[{ "id": "energy", "name": "Energy", "start": 0, "eachTurn": { "mode": "add", "amount": 2 } }]`) and
+`defeat` (`[{ "counter": "damage", "attribute": "defense", "toZone": "graveyard" }]`); see
+`presets/creature-duel.ts`. A deck's `size` is in centimetres (default poker, 6.3 × 8.8). A `back` may be just a title string. A picture (`image`) is a PNG/JPEG/WebP
 data URL or an `https` address. Limits live in
 `packages/engine/src/shared/limits.ts`.
 

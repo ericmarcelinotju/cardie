@@ -1,4 +1,12 @@
-import type { BasicCondition, Combination, Condition, Effect, Trigger, TurnConfig } from '@tabletop/engine';
+import type {
+  BasicCondition,
+  BoardLayout,
+  Combination,
+  Condition,
+  Effect,
+  Trigger,
+  TurnConfig,
+} from '@tabletop/engine';
 import { t } from '../../shared/i18n';
 
 const runOf = (step: -1 | 1, attribute: string, sameAttribute?: string) =>
@@ -16,8 +24,12 @@ export function describeCondition(condition: Condition): string {
 
 function describeBasicCondition(condition: BasicCondition): string {
   switch (condition.check) {
-    case 'compareWithCovered':
-      return `its ${condition.attribute} is ${t.triggers.relations[condition.relation]} the covered card's`;
+    case 'compareWithCovered': {
+      const other = condition.coveredAttribute ?? condition.attribute;
+      return `its ${condition.attribute} is ${t.triggers.relations[condition.relation]} the covered card's${other === condition.attribute ? '' : ` ${other}`}`;
+    }
+    case 'canAfford':
+      return `the player has enough ${condition.resource} to pay its ${condition.attribute}`;
     case 'attributeIs':
       return `its ${condition.attribute} is ${condition.value}`;
     case 'coveredIs':
@@ -43,6 +55,8 @@ export function describeEffect(effect: Effect): string {
       return `move the previous cards to ${effect.toZone}`;
     case 'collectRun':
       return `move a run of ${effect.length} (${runOf(effect.step, effect.attribute, effect.sameAttribute)}) to ${effect.toZone}`;
+    case 'pay':
+      return `the player pays its ${effect.attribute} in ${effect.resource}`;
     case 'skipNextPlayer':
       return 'the next player is skipped';
     case 'reverseTurnOrder':
@@ -74,6 +88,18 @@ export function describeCombination(combination: Combination): string {
   if (combination.sameAttribute) parts.push(`same ${combination.sameAttribute}`);
   if (combination.tier) parts.push(`tier ${combination.tier}`);
   return `${combination.name}: ${parts.join(', ')}`;
+}
+
+/** Resource starting values and income, then defeat rules. */
+export function describeResources(layout: BoardLayout): string[] {
+  return [
+    ...layout.resources.map(
+      (r) =>
+        t.turns.resource(r.name, r.start) +
+        (r.eachTurn ? t.turns.resourceEachTurn(r.eachTurn.mode, r.eachTurn.amount) : ''),
+    ),
+    ...layout.defeat.map((rule) => t.turns.defeat(rule.counter, rule.attribute, rule.toZone)),
+  ];
 }
 
 export function describeTurns(turns: TurnConfig): string[] {

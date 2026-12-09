@@ -23,6 +23,7 @@ const DEFAULT_BASIC_CONDITIONS: Record<BasicCheck, BasicConditionInput> = {
   compareWithCovered: { check: 'compareWithCovered', attribute: 'rank', relation: 'oneLower' },
   attributeIs: { check: 'attributeIs', attribute: 'rank', value: 13 },
   coveredIs: { check: 'coveredIs', attribute: 'rank', value: 8 },
+  canAfford: { check: 'canAfford', attribute: 'cost', resource: 'mana' },
   movedAsRun: { check: 'movedAsRun', attribute: 'rank', step: -1 },
   combination: { check: 'combination', names: [] },
   beatsCoveredGroup: { check: 'beatsCoveredGroup' },
@@ -52,6 +53,8 @@ function defaultEffect(kind: EffectKind, zoneIds: string[]): EffectInput {
       return { effect: 'moveCoveredTo', toZone };
     case 'collectRun':
       return { effect: 'collectRun', attribute: 'rank', step: -1, length: 13, toZone };
+    case 'pay':
+      return { effect: 'pay', attribute: 'cost', resource: 'mana' };
     case 'skipNextPlayer':
       return { effect: 'skipNextPlayer' };
     case 'reverseTurnOrder':
@@ -202,6 +205,18 @@ function basicConditionFields(condition: BasicConditionInput, set: (next: BasicC
         selectField<Relation>(condition.relation, s.relation, t.triggers.relations, (relation) =>
           set({ ...condition, relation }),
         ),
+        textField(condition.coveredAttribute ?? '', s.coveredAttribute, (raw) => {
+          const next = { ...condition };
+          if (raw.trim()) next.coveredAttribute = raw.trim();
+          else delete next.coveredAttribute;
+          set(next);
+        }),
+      ];
+    case 'canAfford':
+      return [
+        label,
+        textField(condition.attribute, s.attribute, (attribute) => set({ ...condition, attribute })),
+        textField(condition.resource, s.resource, (resource) => set({ ...condition, resource: resource.trim() })),
       ];
     case 'attributeIs':
     case 'coveredIs':
@@ -255,6 +270,12 @@ function effectFields(effect: EffectInput, zoneIds: string[], set: (next: Effect
         sameAttributeField(effect, set),
         numberField(effect.length, s.length, (length) => set({ ...effect, length: length ?? 2 })),
         selectField(effect.toZone, s.toZone, zones, (toZone) => set({ ...effect, toZone })),
+      ];
+    case 'pay':
+      return [
+        label,
+        textField(effect.attribute, s.attribute, (attribute) => set({ ...effect, attribute })),
+        textField(effect.resource, s.resource, (resource) => set({ ...effect, resource: resource.trim() })),
       ];
     case 'skipNextPlayer':
     case 'reverseTurnOrder':

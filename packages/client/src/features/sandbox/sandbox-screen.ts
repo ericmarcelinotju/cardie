@@ -80,6 +80,8 @@ export class SandboxScreen implements GameScreen {
       const players = handCounts({
         view,
         onAdjustScore: (playerId, delta) => this.connection.act({ type: 'adjustScore', playerId, delta }),
+        onAdjustResource: (playerId, resourceId, delta) =>
+          this.connection.act({ type: 'adjustResource', playerId, resourceId, delta }),
       });
       return [turns, this.selectionBar(view), players, this.deckPanel.element, rules];
     }
@@ -146,6 +148,44 @@ export class SandboxScreen implements GameScreen {
           t.selection.rotateRight,
         ),
         el('button', { type: 'button', onClick: () => this.select(null) }, t.selection.cancel),
+      ),
+      card ? this.counterControls(view, card) : null,
+    );
+  }
+
+  /** Counters already on the card with ± buttons, plus a field to start a new kind (defaults to a defeat counter). */
+  private counterControls(view: TableView, card: BoardCardView): HTMLElement {
+    const adjust = (counter: string, delta: number) =>
+      this.connection.act({ type: 'adjustCounter', cardId: card.id, counter, delta });
+    const suggested = view.board?.layout.defeat[0]?.counter ?? 'damage';
+    const name = el('input', { value: suggested, 'aria-label': t.counters.name });
+    const existing = Object.entries(card.counters).map(([counter, value]) =>
+      el(
+        'div',
+        { class: 'row' },
+        el('span', {}, `${counter} ${value}`),
+        el(
+          'button',
+          { type: 'button', 'aria-label': t.counters.remove(counter), onClick: () => adjust(counter, -1) },
+          '−',
+        ),
+        el('button', { type: 'button', 'aria-label': t.counters.add(counter), onClick: () => adjust(counter, 1) }, '+'),
+      ),
+    );
+    return el(
+      'div',
+      { class: 'counters' },
+      el('h3', {}, t.counters.title),
+      ...existing,
+      el(
+        'div',
+        { class: 'row' },
+        name,
+        el(
+          'button',
+          { type: 'button', onClick: () => name.value.trim() && adjust(name.value.trim().toLowerCase(), 1) },
+          t.counters.addNew,
+        ),
       ),
     );
   }
