@@ -1,6 +1,7 @@
 import { GameDefinitionSchema, Table } from '@tabletop/engine';
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '.';
+import { arcaneClash } from './arcane-clash';
 import { bigTwo } from './big-two';
 import { crazyEights } from './crazy-eights';
 import { creatureDuel } from './creature-duel';
@@ -207,5 +208,64 @@ describe('Creature Duel preset', () => {
     expect(cards.graveyard!.map((card) => card.id)).toEqual([creature.id]);
     expect(table.endTurn('p1')).toEqual({ ok: true });
     expect(table.viewFor('p1').players.find((p) => p.id === 'p2')!.resources.energy).toBe(2);
+  });
+});
+
+describe('Arcane Clash preset', () => {
+  const PLAYERS = ['p1', 'p2'];
+
+  function clash() {
+    const table = presetTable(arcaneClash, PLAYERS);
+    table.deal('p1', {
+      deckId: 'arcana',
+      to: { kind: 'players', playerIds: PLAYERS },
+      mode: { kind: 'count', count: 20 },
+    });
+    table.startTurns('p1');
+    return table;
+  }
+  const ofKind = (table: Table, player: string, kind: string) =>
+    table.viewFor(player).hand.filter((card) => valueOf(card, 'kind') === kind);
+  const life = (table: Table, player: string) =>
+    table.viewFor('p1').players.find((p) => p.id === player)!.resources.life;
+
+  it('allows one summon a turn, battles between monsters and a direct attack', () => {
+    const table = clash();
+    const [first, second] = ofKind(table, 'p1', 'monster');
+    expect(table.playCards('p1', [first!.id], 'monsters-1')).toEqual({ ok: true });
+    expect(table.playCards('p1', [second!.id], 'monsters-1')).toMatchObject({ detail: 'One summon a turn' });
+    expect(table.declareAttack('p1', first!.id, { playerId: 'p2' })).toEqual({ ok: true });
+    table.resolveAttack('p2');
+    expect(life(table, 'p2')).toBe(20 - (valueOf(first!, 'attack') as number));
+    table.endTurn('p1');
+
+    const defender = ofKind(table, 'p2', 'monster')[0]!;
+    expect(table.playCards('p2', [defender.id], 'monsters-2')).toEqual({ ok: true });
+    table.rotateCard('p2', defender.id, 1);
+    table.endTurn('p2');
+    table.declareAttack('p1', first!.id, { cardId: defender.id });
+    table.resolveAttack('p1');
+    const [atk, def] = [valueOf(first!, 'attack') as number, valueOf(defender, 'defense') as number];
+    const graveyard = table.viewFor('p1').board!.cards.graveyard!.map((card) => card.id);
+    expect(graveyard.includes(defender.id)).toBe(atk > def);
+  });
+
+  it('casts a spell by itself and sends it to the graveyard', () => {
+    const table = clash();
+    const ember = table.viewFor('p1').hand.find((card) => card.face?.title === 'Ember Rain');
+    if (!ember) return;
+    expect(table.playCards('p1', [ember.id], 'cast')).toEqual({ ok: true });
+    expect(life(table, 'p2')).toBe(16);
+    expect(table.viewFor('p1').board!.cards.graveyard!.map((card) => card.id)).toEqual([ember.id]);
+  });
+
+  it('keeps a set trap hidden from the opponent until it is flipped', () => {
+    const table = clash();
+    const trap = ofKind(table, 'p1', 'trap')[0];
+    if (!trap) return;
+    expect(table.playCards('p1', [trap.id], 'traps-1')).toEqual({ ok: true });
+    expect(table.viewFor('p2').board!.cards['traps-1']![0]!.face).toBeNull();
+    table.flipCard('p1', trap.id);
+    expect(table.viewFor('p2').board!.cards['traps-1']![0]!.face?.title).toBe(trap.face?.title);
   });
 });

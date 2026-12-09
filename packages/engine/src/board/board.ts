@@ -40,6 +40,7 @@ interface EffectContext {
   /** Cards that were in the zone before this landing. */
   previousCount: number;
   side: Trigger['side'];
+  landedIds: CardId[];
 }
 
 export interface CardLocation {
@@ -98,11 +99,12 @@ export class Board {
     );
     this.landedZones.add(zoneId);
     const tableEffects: TableEffect[] = [];
+    const landedIds = cards.map((placed) => placed.card.id);
     for (const trigger of triggersFor(this.layout, landing)) {
       if (!isSatisfied(this.layout, trigger, landing)) continue;
       for (const effect of trigger.then) {
         if (isTableEffect(effect)) tableEffects.push(effect);
-        else this.apply(effect, { zoneId, sourceZoneId, previousCount, side: trigger.side });
+        else this.apply(effect, { zoneId, sourceZoneId, previousCount, side: trigger.side, landedIds });
       }
     }
     return tableEffects;
@@ -137,6 +139,14 @@ export class Board {
   /** Removes the card at `index` and everything on top of it. */
   takeFrom(zoneId: ZoneId, index: number): PlacedCard[] {
     return this.cardsByZone.get(zoneId)?.splice(index) ?? [];
+  }
+
+  /** Moves one table card to another zone on its own, face up, upright and without counters (e.g. destroyed). */
+  sendTo(cardId: CardId, toZoneId: ZoneId): void {
+    const found = this.locate(cardId);
+    if (!found || !this.findZone(toZoneId)) return;
+    const [card] = this.cardsByZone.get(found.zoneId)?.splice(found.index, 1) ?? [];
+    if (card) this.cardsByZone.get(toZoneId)?.push({ ...card, counters: {}, rotation: 0, faceUp: true });
   }
 
   /** Removes just the card at `index`, leaving the cards on top of it in place. */
@@ -175,9 +185,19 @@ export class Board {
 
   private apply(
     effect: Exclude<Effect, TableEffect>,
-    { zoneId, sourceZoneId, previousCount, side }: EffectContext,
+    { zoneId, sourceZoneId, previousCount, side, landedIds }: EffectContext,
   ): void {
     switch (effect.effect) {
+      case 'moveLandedTo': {
+        const cards = this.cardsByZone.get(zoneId) ?? [];
+        const isLanded = (placed: PlacedCard) => landedIds.includes(placed.card.id);
+        this.cardsByZone.set(
+          zoneId,
+          cards.filter((placed) => !isLanded(placed)),
+        );
+        this.cardsByZone.get(effect.toZone)?.push(...cards.filter(isLanded));
+        return;
+      }
       case 'moveCoveredTo': {
         const covered = this.cardsByZone.get(zoneId)?.splice(0, previousCount) ?? [];
         this.cardsByZone.get(effect.toZone)?.push(...covered);
@@ -207,8 +227,8 @@ export class Board {
   }
 }
 
-/** Tags are read from the side the card will show in this zone. */
-function acceptsCard(zone: Zone, { card, faceUp }: ShownCard): boolean {
+/** Either side's tags count, so a face-down zone can still accept e.g. only traps (the tag is on the front). */
+function acceptsCard(zone: Zone, { card }: ShownCard): boolean {
   if (zone.acceptsTags.length === 0) return true;
-  return sideOf(card, faceUp, 'shown').tags.some((tag) => zone.acceptsTags.includes(tag));
+  return [...card.face.tags, ...card.back.tags].some((tag) => zone.acceptsTags.includes(tag));
 }

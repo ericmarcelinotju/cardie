@@ -45,6 +45,8 @@ export const ResourceSchema = z.object({
   id: IdSchema,
   name: z.string().trim().min(1).max(LIMITS.nameLength),
   start: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep).default(0),
+  /** A player whose resource falls to this or below is out; the last player left wins. */
+  loseAt: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep).optional(),
   /** At the start of each of a player's turns: add `amount`, or set the resource to `amount`. */
   eachTurn: z
     .object({ mode: z.enum(['add', 'set']), amount: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep) })
@@ -60,6 +62,20 @@ export const DefeatRuleSchema = z.object({
 });
 export type DefeatRule = z.infer<typeof DefeatRuleSchema>;
 
+/**
+ * Battles between table cards in `zones`: a card upright (rotated 0° or 180°) fights with `defense.upright`, a card
+ * turned sideways with `defense.turned`. See `table/combat.ts` for who is destroyed and who takes damage.
+ */
+export const CombatSchema = z.object({
+  zones: z.array(IdSchema).min(1).max(LIMITS.zonesPerBoard),
+  attack: AttributeNameSchema,
+  defense: z.object({ upright: AttributeNameSchema, turned: AttributeNameSchema }),
+  destroyTo: IdSchema,
+  /** Battle damage comes off this resource (e.g. life); unset = no damage. */
+  damage: IdSchema.optional(),
+});
+export type Combat = z.infer<typeof CombatSchema>;
+
 export const BoardLayoutSchema = z
   .object({
     zones: z.array(ZoneSchema).min(1).max(LIMITS.zonesPerBoard),
@@ -68,6 +84,7 @@ export const BoardLayoutSchema = z
     turns: TurnConfigSchema.optional(),
     resources: z.array(ResourceSchema).max(LIMITS.resourcesPerBoard).default([]),
     defeat: z.array(DefeatRuleSchema).max(LIMITS.resourcesPerBoard).default([]),
+    combat: CombatSchema.optional(),
   })
   .superRefine((layout, ctx) => {
     const ids = new Set<string>();
@@ -84,8 +101,9 @@ export const BoardLayoutSchema = z
       ...[...trigger.require, ...trigger.when]
         .flatMap(flatten)
         .flatMap((c) => (c.check === 'canAfford' ? [c.resource] : [])),
-      ...trigger.then.flatMap((e) => (e.effect === 'pay' ? [e.resource] : [])),
+      ...trigger.then.flatMap((e) => (e.effect === 'pay' || e.effect === 'changeResource' ? [e.resource] : [])),
     ]);
+    if (layout.combat?.damage) named.push(layout.combat.damage);
     for (const id of named.filter((resource) => !resourceIds.has(resource))) {
       ctx.addIssue({ code: 'custom', message: `a trigger names unknown resource "${id}"` });
     }
@@ -108,7 +126,8 @@ export const BoardLayoutSchema = z
       ...(allPass ? [...allPass.clearZones, allPass.toZone] : []),
       ...(tricks ? [tricks.zone, tricks.toZone] : []),
     ];
-    for (const zoneId of [...turnZones, ...layout.defeat.map((rule) => rule.toZone)]) {
+    const combatZones = layout.combat ? [...layout.combat.zones, layout.combat.destroyTo] : [];
+    for (const zoneId of [...turnZones, ...combatZones, ...layout.defeat.map((rule) => rule.toZone)]) {
       if (!ids.has(zoneId)) ctx.addIssue({ code: 'custom', message: `turns name unknown zone "${zoneId}"` });
     }
   });

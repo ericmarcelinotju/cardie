@@ -4,7 +4,8 @@ A small, generic web tabletop for playtesting card and board games online with f
 Every game is **data**, not code: a board of zones, decks, **triggers**, **combinations** and an optional **turn setup**.
 Cards are not tied to suits and ranks: every card carries whatever **attributes** its game needs (`cost`, `attack`,
 `defense`, `tier`, `suit`…), and every rule names the attributes it reads.
-Presets: **Big Two** (2–4 players), **Crazy Eights** (2–5), **Hearts** (4), **Creature Duel** (2, an original
+Presets: **Big Two** (2–4 players), **Crazy Eights** (2–5), **Hearts** (4), **Arcane Clash** (2, an original monster
+battle with attack/defense positions, spells and traps), **Creature Duel** (2, an original
 cost/attack/defense game), **Spider Solitaire** (one suit), a standard
 52-card table and a blank table. Which kinds of card games it can run: [docs/game-coverage.md](docs/game-coverage.md).
 [Demon King's Journey](https://github.com/ericmarcelinotju/demon-king-journey) comes next, as a preset built from that game's data.
@@ -20,7 +21,8 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
    host-only, accepted card tags). After **Start game** the layout is locked and cards can only go into those zones.
    Face-down cards are visible only to the player who placed them; the host or that player can flip them, and
    **rotate** them a quarter turn either way (e.g. to turn a card sideways or mark it used). Moved cards keep their rotation.
-   Cards already on the board can be moved to another zone; the cards on top of them move with them.
+   Cards already on the board can be moved to another zone; in a `cascade` zone (solitaire) the cards on top of
+   them move with them, elsewhere a card moves on its own. A zone's accepted tags may be on either side of the card.
 5. **Triggers (rules as data)** — the host adds triggers in board setup. Each fires when a card is put
    **on the table** (into an empty zone) or **on another card**, in chosen zones:
    - _Only if_ checks (all must hold or the move is refused, naming the trigger): compare an attribute with the
@@ -30,7 +32,8 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
    - _Any one of_: a check made of options where one must hold, e.g. same suit, or same rank, or an 8.
    - _Effects only if_ checks gate the effects without ever refusing the move (e.g. "if it is a Queen").
    - _Then_ effects: reveal the card left behind, collect a completed run into another zone, skip the next player,
-     reverse the turn order, make the next player draw (and optionally miss their turn), the player pays the cost.
+     reverse the turn order, make the next player draw (and optionally miss their turn), the player pays the cost,
+     the player draws, a resource changes for the player or everyone else, the played cards move away (a spent spell).
      Checks read card **attributes** (e.g. `rank`, `suit`, `color`), of the placed card or the covered one.
      Dealing fires effects but never refuses.
      More checks: the cards form a **combination**, they **beat the last play**, the first play in a zone includes a
@@ -63,6 +66,13 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
     anyone's. Anyone can put **counters** on a table card (damage, +1/+1…), drawn on the card; a **defeat** rule moves
     a card away once a counter reaches one of its attributes (damage reaches defense → graveyard).
 11. **Online multiplayer** — create a table, share the 5-letter room code, friends join with a nickname.
+
+12. **Battles** (`combat`) — in the battle zones, a player selects one of their upright, face-up cards and attacks
+    another player's card (or the player, once they have no cards there). Upright cards fight with one attribute
+    (e.g. attack), sideways cards defend with another (e.g. defense); a face-down defender is turned up. The loser
+    goes to `destroyTo` and the difference comes off the `damage` resource (not when a defender is attacked). Each
+    card attacks once a turn. An attack waits for **Resolve battle** or **Cancel attack**, so the defender can flip
+    a trap first. A resource with `loseAt` knocks a player out; the last player left wins.
 
 ## Run it
 
@@ -105,6 +115,9 @@ otherwise Draw and Pass. Q skips, A reverses, 2 makes the next player draw 2.
 
 **Hearts preset (4 players):** deal 13 each, pass three with _Give_, Start turns. The 2♣ leads; follow suit; tricks
 and penalty points are counted for you.
+
+**Arcane Clash preset (2 players):** deal 5 each, Start turns. Draw, summon one monster a turn (rotate it for
+defense, flip it to set it hidden), cast spells on Cast, set traps face down, attack with upright monsters.
 
 **Spider Solitaire preset:** follow the deal steps shown in setup. Its two triggers enforce "build down by one
 in suit", "only ordered runs move", turn up exposed cards and clear finished King→Ace runs.

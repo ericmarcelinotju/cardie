@@ -5,7 +5,7 @@ export const LIMITS = {
   nameLength: 40,
   cardTitleLength: 60,
   cardTextLength: 300,
-  descriptionLength: 800,
+  descriptionLength: 2000,
   cardBackLength: 30,
   /** An uploaded picture as a data URL; the client shrinks uploads well below this. */
   imageLength: 200_000,

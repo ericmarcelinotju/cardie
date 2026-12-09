@@ -16,6 +16,7 @@ import type { TurnConfig } from '../board/turn-config';
 import { hasAttributes, lowestBy, sumOf } from '../trigger/trigger-rules';
 import type { TableEffect } from '../trigger/trigger';
 import { trickWinner } from './tricks';
+import { battle, canAttack } from './combat';
 
 interface Player {
   id: PlayerId;
@@ -33,9 +34,20 @@ interface TurnProgress {
   draws: number;
   /** Turn effects of plays made this turn, applied when a manual turn ends. */
   effects: TableEffect[];
+  /** Cards that have attacked this turn; each attacks once. */
+  attacked: CardId[];
 }
 
-const freshTurn = (): TurnProgress => ({ played: false, draws: 0, effects: [] });
+const freshTurn = (): TurnProgress => ({ played: false, draws: 0, effects: [], attacked: [] });
+
+/** An attack waiting to be resolved, so the defender can answer first (e.g. flip a trap). */
+export interface PendingBattle {
+  attackerId: CardId;
+  /** A table card, or null for an attack on the player. */
+  targetId: CardId | null;
+  targetPlayer: PlayerId;
+  by: PlayerId;
+}
 
 type TableResult = Result<TableError>;
 type Receiver = (card: Card) => void;
@@ -53,6 +65,8 @@ export class Table {
   private turns: TurnOrder | null = null;
   private winner: PlayerId | null = null;
   private progress: TurnProgress = freshTurn();
+  private pendingBattle: PendingBattle | null = null;
+  private readonly lost = new Set<PlayerId>();
   private readonly assets = new AssetStore();
 
   constructor(private readonly random: RandomSource) {}
@@ -234,6 +248,7 @@ export class Table {
     const config = this.board?.layout.turns;
     if (!this.turns || !config) return fail('TURNS_NOT_STARTED');
     if (config.endTurn !== 'manual') return fail('END_TURN_NOT_USED');
+    if (this.pendingBattle) return fail('BATTLE_PENDING');
     const denied = this.requireTurn(actor);
     if (denied) return denied;
     if (!this.progress.played) return this.pass(actor);
@@ -249,6 +264,82 @@ export class Table {
     if (!player) return fail('UNKNOWN_PLAYER');
     if (!(resourceId in player.resources)) return fail('UNKNOWN_RESOURCE');
     player.resources[resourceId] = (player.resources[resourceId] ?? 0) + delta;
+    this.checkLosers();
+    return ok();
+  }
+
+  /**
+   * Declares an attack by one of the actor's upright, face-up cards on another player's card (or, with `targetId`
+   * null, on that player directly, allowed only when they have no cards in the battle zones). It resolves later,
+   * so the defender can answer first.
+   */
+  declareAttack(actor: PlayerId, attackerId: CardId, target: { cardId: CardId } | { playerId: PlayerId }): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    const board = this.board;
+    const combat = board?.layout.combat;
+    if (!board || !combat) return fail('NO_COMBAT');
+    if (this.pendingBattle) return fail('BATTLE_PENDING');
+    const denied = this.requireTurn(actor);
+    if (denied) return denied;
+    const attacker = board.locate(attackerId);
+    if (!attacker || !combat.zones.includes(attacker.zoneId)) return fail('CARD_NOT_ON_BOARD');
+    if (attacker.placed.placedBy !== actor) return fail('NOT_YOUR_CARD');
+    if (!canAttack(attacker.placed) || this.progress.attacked.includes(attackerId)) return fail('CANNOT_ATTACK');
+
+    if ('cardId' in target) {
+      const defender = board.locate(target.cardId);
+      if (!defender || !combat.zones.includes(defender.zoneId)) return fail('CARD_NOT_ON_BOARD');
+      if (defender.placed.placedBy === actor) return fail('TARGET_NOT_ENEMY');
+      this.pendingBattle = { attackerId, targetId: target.cardId, targetPlayer: defender.placed.placedBy, by: actor };
+    } else {
+      if (target.playerId === actor || !this.players.has(target.playerId)) return fail('TARGET_NOT_ENEMY');
+      const guarded = combat.zones.some((zoneId) =>
+        board.cardsIn(zoneId).some((placed) => placed.placedBy === target.playerId),
+      );
+      if (guarded) return fail('TARGET_HAS_DEFENDERS');
+      this.pendingBattle = { attackerId, targetId: null, targetPlayer: target.playerId, by: actor };
+    }
+    this.progress.attacked.push(attackerId);
+    return ok();
+  }
+
+  /**
+   * Resolves the pending attack: a face-down target is turned face up, then the battle is fought. If either card
+   * left the battle zones meanwhile (a trap destroyed it), the attack fizzles.
+   */
+  resolveAttack(actor: PlayerId): TableResult {
+    const pending = this.pendingBattle;
+    const board = this.board;
+    const combat = board?.layout.combat;
+    if (!pending || !board || !combat) return fail('NO_BATTLE');
+    if (![pending.by, pending.targetPlayer, this.hostId].includes(actor)) return fail('NOT_IN_BATTLE');
+    this.pendingBattle = null;
+    const inBattle = (cardId: CardId) => {
+      const found = board.locate(cardId);
+      return found && combat.zones.includes(found.zoneId) ? found.placed : undefined;
+    };
+    const attacker = inBattle(pending.attackerId);
+    if (!attacker) return ok();
+    if (pending.targetId === null) {
+      const attack = attacker.card.face.attributes[combat.attack];
+      this.damage(pending.targetPlayer, typeof attack === 'number' ? attack : 0);
+      return ok();
+    }
+    const target = inBattle(pending.targetId);
+    if (!target) return ok();
+    target.faceUp = true;
+    const outcome = battle(attacker, target, combat);
+    outcome.destroyed.forEach((cardId) => board.sendTo(cardId, combat.destroyTo));
+    outcome.damage.forEach(({ player, amount }) => this.damage(player, amount));
+    return ok();
+  }
+
+  /** The attacker or the defender calls the attack off (e.g. a trap that stops an attack). */
+  cancelAttack(actor: PlayerId): TableResult {
+    const pending = this.pendingBattle;
+    if (!pending) return fail('NO_BATTLE');
+    if (![pending.by, pending.targetPlayer, this.hostId].includes(actor)) return fail('NOT_IN_BATTLE');
+    this.pendingBattle = null;
     return ok();
   }
 
@@ -292,6 +383,8 @@ export class Table {
       player.tricks = 0;
       player.resources = this.startingResources();
     });
+    this.lost.clear();
+    this.pendingBattle = null;
     this.beginTurn();
     return ok();
   }
@@ -321,7 +414,7 @@ export class Table {
     return this.winner;
   }
 
-  /** Moves a board card, with every card on top of it, to another zone. */
+  /** Moves a board card to another zone; in a cascade, every card on top of it goes along. */
   moveCard(actor: PlayerId, cardId: CardId, zoneId: ZoneId): TableResult {
     if (this.phase !== 'playing') return fail('WRONG_PHASE');
     const board = this.board;
@@ -332,14 +425,16 @@ export class Table {
     const denied = this.requireTurn(actor);
     if (denied) return denied;
 
-    const moving = board.cardsIn(from.zoneId).slice(from.index);
+    // Only solitaire-style cascades carry the cards on top along; elsewhere a card moves on its own.
+    const carries = board.findZone(from.zoneId)?.display === 'cascade';
+    const moving = carries ? board.cardsIn(from.zoneId).slice(from.index) : [from.placed];
     const allowed = board.checkPlacement({
       cards: [...moving],
       zoneId,
       byHost: actor === this.hostId,
     });
     if (!allowed.ok) return allowed;
-    const moved = board.takeFrom(from.zoneId, from.index);
+    const moved = carries ? board.takeFrom(from.zoneId, from.index) : [board.removeAt(from.zoneId, from.index)!];
     const effects = board.land(zoneId, moved, from.zoneId, this.players.get(actor)?.resources ?? {});
     this.afterPlay(
       actor,
@@ -400,6 +495,8 @@ export class Table {
       board: this.board ? this.boardViewFor(viewer, this.board) : null,
       turns: this.turns ? { ...this.turns.view(), draws: this.progress.draws, played: this.progress.played } : null,
       winner: this.winner,
+      battle: this.pendingBattle ? { ...this.pendingBattle } : null,
+      attacked: [...this.progress.attacked],
     };
   }
 
@@ -508,11 +605,26 @@ export class Table {
     this.beginTurn();
   }
 
-  /** Costs are paid as the card lands, whether or not the turn then ends. */
+  /** Costs, draws and resource changes happen as the card lands, whether or not the turn then ends. */
   private pay(actor: PlayerId, effects: TableEffect[], cards: Card[]): void {
     const player = this.players.get(actor);
     if (!player) return;
     for (const effect of effects) {
+      if (effect.effect === 'draw') {
+        const deck = this.decks.get(effect.deckId);
+        for (let i = 0; deck && i < effect.count; i++) {
+          const card = this.drawFrom(deck);
+          if (card) player.hand.add(card);
+        }
+      }
+      if (effect.effect === 'changeResource') {
+        const targets = effect.who === 'self' ? [player] : [...this.players.values()].filter((p) => p !== player);
+        targets.forEach((target) => {
+          if (effect.resource in target.resources) {
+            target.resources[effect.resource] = (target.resources[effect.resource] ?? 0) + effect.amount;
+          }
+        });
+      }
       if (effect.effect !== 'pay' || !(effect.resource in player.resources)) continue;
       const cost = sumOf(
         cards.map((card) => card.face.attributes),
@@ -520,6 +632,27 @@ export class Table {
       );
       player.resources[effect.resource] = (player.resources[effect.resource] ?? 0) - cost;
     }
+    this.checkLosers();
+  }
+
+  private damage(playerId: PlayerId, amount: number): void {
+    const resource = this.board?.layout.combat?.damage;
+    const player = this.players.get(playerId);
+    if (!resource || !player || !(resource in player.resources)) return;
+    player.resources[resource] = (player.resources[resource] ?? 0) - amount;
+    this.checkLosers();
+  }
+
+  /** Players at or below a resource's `loseAt` are out; when one player is left, they win. */
+  private checkLosers(): void {
+    for (const resource of this.board?.layout.resources ?? []) {
+      if (resource.loseAt === undefined) continue;
+      for (const player of this.players.values()) {
+        if ((player.resources[resource.id] ?? 0) <= resource.loseAt) this.lost.add(player.id);
+      }
+    }
+    const standing = [...this.players.keys()].filter((id) => !this.lost.has(id));
+    if (this.players.size > 1 && this.lost.size > 0 && standing.length === 1) this.winner = standing[0] ?? null;
   }
 
   /** Each resource with an `eachTurn` rule tops up for the player whose turn it now is. */

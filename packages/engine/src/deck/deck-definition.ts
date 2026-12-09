@@ -15,6 +15,8 @@ export const DeckCardEntrySchema = z.object({
   copies: z.int().min(1).max(LIMITS.copiesPerCard).default(1),
 });
 
+export type DeckCardEntryInput = z.input<typeof DeckCardEntrySchema>;
+
 export const DeckDefinitionSchema = z
   .object({
     id: IdSchema,

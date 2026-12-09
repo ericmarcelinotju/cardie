@@ -5,5 +5,5 @@ export function zoneAccepts(zone: Zone, board: BoardView, card: CardView, isHost
   if (zone.placeableBy === 'host' && !isHost) return false;
   if (zone.capacity !== null && (board.cards[zone.id]?.length ?? 0) >= zone.capacity) return false;
   if (zone.acceptsTags.length === 0) return true;
-  return (card.face?.tags ?? []).some((tag) => zone.acceptsTags.includes(tag));
+  return [...(card.face?.tags ?? []), ...card.back.tags].some((tag) => zone.acceptsTags.includes(tag));
 }

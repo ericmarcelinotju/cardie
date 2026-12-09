@@ -1,4 +1,5 @@
 import type { GameDefinitionInput } from '@tabletop/engine';
+import { arcaneClash } from './arcane-clash';
 import { bigTwo } from './big-two';
 import { crazyEights } from './crazy-eights';
 import { creatureDuel } from './creature-duel';
@@ -17,6 +18,7 @@ export const PRESETS: Preset[] = [
   { id: 'crazy-eights', load: () => crazyEights },
   { id: 'hearts', load: () => hearts },
   { id: 'creature-duel', load: () => creatureDuel },
+  { id: 'arcane-clash', load: () => arcaneClash },
   { id: 'spider', load: () => spiderSolitaire },
   { id: 'blank', load: () => blankTable },
 ];

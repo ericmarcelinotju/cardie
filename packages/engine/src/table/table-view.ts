@@ -1,6 +1,7 @@
 import type { BoardLayout, ZoneId } from '../board/board-layout';
 import type { PlayerId, Rotation } from '../board/board';
-import type { CardSide, CardView } from '../card/card';
+import type { CardId, CardSide, CardView } from '../card/card';
+import type { PendingBattle } from './table';
 import type { CardSize } from '../card/card-size';
 import type { DeckId } from '../deck/deck';
 import type { TurnView } from './turn-order';
@@ -53,4 +54,8 @@ export interface TableView {
   /** null until the host starts turns (only boards with a turn setup have them). */
   turns: (TurnView & { draws: number; played: boolean }) | null;
   winner: PlayerId | null;
+  /** An attack waiting for an answer, if any. */
+  battle: PendingBattle | null;
+  /** Cards that have attacked this turn. */
+  attacked: CardId[];
 }

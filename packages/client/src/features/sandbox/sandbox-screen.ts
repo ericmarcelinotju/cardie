@@ -6,6 +6,7 @@ import type { TableConnection } from '../../shared/network';
 import type { GameScreen } from '../session/game-screen';
 import { BoardSetupPanel } from './board-setup/board-setup-panel';
 import { DeckPanel } from './deck-panel';
+import { attackControls, battlePanel } from './battle-panel';
 import { handCounts } from './hand-counts';
 import { handPanel } from './hand-panel';
 import { rulesPanel } from './rules-panel';
@@ -83,7 +84,12 @@ export class SandboxScreen implements GameScreen {
         onAdjustResource: (playerId, resourceId, delta) =>
           this.connection.act({ type: 'adjustResource', playerId, resourceId, delta }),
       });
-      return [turns, this.selectionBar(view), players, this.deckPanel.element, rules];
+      const battle = battlePanel(
+        view,
+        () => this.connection.act({ type: 'resolveAttack' }),
+        () => this.connection.act({ type: 'cancelAttack' }),
+      );
+      return [battle, turns, this.selectionBar(view), players, this.deckPanel.element, rules];
     }
     if (isHost) return [this.setupPanel.element];
     return [el('section', { class: 'panel' }, el('p', {}, t.table.waitingForHost)), rules, this.deckPanel.element];
@@ -149,6 +155,12 @@ export class SandboxScreen implements GameScreen {
         ),
         el('button', { type: 'button', onClick: () => this.select(null) }, t.selection.cancel),
       ),
+      card
+        ? attackControls(view, card, (target) => {
+            this.connection.act({ type: 'attack', attackerId: card.id, target });
+            this.select(null);
+          })
+        : null,
       card ? this.counterControls(view, card) : null,
     );
   }

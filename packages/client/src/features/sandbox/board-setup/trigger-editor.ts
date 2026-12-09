@@ -55,6 +55,12 @@ function defaultEffect(kind: EffectKind, zoneIds: string[]): EffectInput {
       return { effect: 'collectRun', attribute: 'rank', step: -1, length: 13, toZone };
     case 'pay':
       return { effect: 'pay', attribute: 'cost', resource: 'mana' };
+    case 'moveLandedTo':
+      return { effect: 'moveLandedTo', toZone };
+    case 'draw':
+      return { effect: 'draw', deckId: '', count: 1 };
+    case 'changeResource':
+      return { effect: 'changeResource', resource: 'life', amount: -1, who: 'others' };
     case 'skipNextPlayer':
       return { effect: 'skipNextPlayer' };
     case 'reverseTurnOrder':
@@ -276,6 +282,21 @@ function effectFields(effect: EffectInput, zoneIds: string[], set: (next: Effect
         label,
         textField(effect.attribute, s.attribute, (attribute) => set({ ...effect, attribute })),
         textField(effect.resource, s.resource, (resource) => set({ ...effect, resource: resource.trim() })),
+      ];
+    case 'moveLandedTo':
+      return [label, selectField(effect.toZone, s.toZone, zones, (toZone) => set({ ...effect, toZone }))];
+    case 'draw':
+      return [
+        label,
+        textField(effect.deckId, s.deckId, (deckId) => set({ ...effect, deckId: deckId.trim() })),
+        numberField(effect.count, s.count, (count) => set({ ...effect, count: count ?? 1 })),
+      ];
+    case 'changeResource':
+      return [
+        label,
+        selectField(effect.who ?? 'self', s.resource, s.whoChanges, (who) => set({ ...effect, who })),
+        textField(effect.resource, s.resource, (resource) => set({ ...effect, resource: resource.trim() })),
+        textField(String(effect.amount), s.amount, (raw) => set({ ...effect, amount: Math.trunc(Number(raw)) || 0 })),
       ];
     case 'skipNextPlayer':
     case 'reverseTurnOrder':

@@ -57,6 +57,12 @@ export function describeEffect(effect: Effect): string {
       return `move a run of ${effect.length} (${runOf(effect.step, effect.attribute, effect.sameAttribute)}) to ${effect.toZone}`;
     case 'pay':
       return `the player pays its ${effect.attribute} in ${effect.resource}`;
+    case 'moveLandedTo':
+      return `move the played cards to ${effect.toZone}`;
+    case 'draw':
+      return `the player draws ${effect.count} from ${effect.deckId}`;
+    case 'changeResource':
+      return `${t.setup.whoChanges[effect.who]} ${effect.amount < 0 ? 'loses' : 'gains'} ${Math.abs(effect.amount)} ${effect.resource}`;
     case 'skipNextPlayer':
       return 'the next player is skipped';
     case 'reverseTurnOrder':
@@ -98,7 +104,19 @@ export function describeResources(layout: BoardLayout): string[] {
         t.turns.resource(r.name, r.start) +
         (r.eachTurn ? t.turns.resourceEachTurn(r.eachTurn.mode, r.eachTurn.amount) : ''),
     ),
+    ...layout.resources.flatMap((r) => (r.loseAt === undefined ? [] : [t.turns.loseAt(r.name, r.loseAt)])),
     ...layout.defeat.map((rule) => t.turns.defeat(rule.counter, rule.attribute, rule.toZone)),
+    ...(layout.combat
+      ? [
+          t.turns.combat(
+            layout.combat.attack,
+            layout.combat.defense.upright,
+            layout.combat.defense.turned,
+            layout.combat.zones.join(', '),
+          ),
+          t.turns.combatOutcome(layout.combat.destroyTo, layout.combat.damage),
+        ]
+      : []),
   ];
 }
 

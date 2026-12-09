@@ -37,6 +37,13 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('endTurn') }),
   z.object({
+    type: z.literal('attack'),
+    attackerId: CardIdSchema,
+    target: z.union([z.object({ cardId: CardIdSchema }), z.object({ playerId: z.string().min(1).max(80) })]),
+  }),
+  z.object({ type: z.literal('resolveAttack') }),
+  z.object({ type: z.literal('cancelAttack') }),
+  z.object({
     type: z.literal('adjustResource'),
     playerId: z.string().min(1).max(80),
     resourceId: IdSchema,
@@ -92,6 +99,12 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.giveCards(actor, command.cardIds, command.toPlayer);
     case 'endTurn':
       return table.endTurn(actor);
+    case 'attack':
+      return table.declareAttack(actor, command.attackerId, command.target);
+    case 'resolveAttack':
+      return table.resolveAttack(actor);
+    case 'cancelAttack':
+      return table.cancelAttack(actor);
     case 'adjustResource':
       return table.adjustResource(actor, command.playerId, command.resourceId, command.delta);
     case 'adjustCounter':

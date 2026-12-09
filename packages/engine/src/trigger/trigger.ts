@@ -82,6 +82,17 @@ export const EffectSchema = z.discriminatedUnion('effect', [
     length: z.int().min(2).max(LIMITS.cardsPerZone),
     toZone: IdSchema,
   }),
+  /** Moves the cards that just landed to another zone, e.g. a spell to the graveyard once it has worked. */
+  z.object({ effect: z.literal('moveLandedTo'), toZone: IdSchema }),
+  /** The player who played the cards draws from a deck. */
+  z.object({ effect: z.literal('draw'), deckId: IdSchema, count: z.int().min(1).max(LIMITS.cardsPerPlay) }),
+  /** Changes a resource of the player who played the cards (`self`) or of every other player (`others`). */
+  z.object({
+    effect: z.literal('changeResource'),
+    resource: IdSchema,
+    amount: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+    who: z.enum(['self', 'others']).default('self'),
+  }),
   /** The player pays the placed cards' `attribute` (e.g. cost) from their `resource` (e.g. mana). */
   z.object({ effect: z.literal('pay'), attribute: AttributeNameSchema, resource: IdSchema }),
   /** Turn effects (need a turn setup): the next player loses their turn, or play changes direction. */
@@ -129,14 +140,15 @@ const readsCovered = (condition: BasicCondition) =>
   condition.check === 'compareWithCovered' || condition.check === 'coveredIs';
 
 /** Effects on players and turns rather than on the board; the table applies them. */
-export type TableEffect = Extract<
-  Effect,
-  { effect: 'skipNextPlayer' | 'reverseTurnOrder' | 'nextPlayerDraws' | 'pay' }
->;
+export type PlayerEffect = Extract<Effect, { effect: 'pay' | 'draw' | 'changeResource' }>;
+export type TableEffect =
+  PlayerEffect | Extract<Effect, { effect: 'skipNextPlayer' | 'reverseTurnOrder' | 'nextPlayerDraws' }>;
 const TABLE_EFFECTS: ReadonlySet<Effect['effect']> = new Set([
   'skipNextPlayer',
   'reverseTurnOrder',
   'nextPlayerDraws',
+  'draw',
+  'changeResource',
   'pay',
 ]);
 export const isTableEffect = (effect: Effect): effect is TableEffect => TABLE_EFFECTS.has(effect.effect);

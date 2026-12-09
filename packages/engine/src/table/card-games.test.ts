@@ -404,3 +404,139 @@ describe('cost, attack and defense cards', () => {
     expect(parsed.success).toBe(false);
   });
 });
+
+describe('monster battles, spells and traps', () => {
+  // a: lion(5/2) spark(spell) · b: wall(1/6) wolf(3/3) · c: imp(1/1) bear(4/4)
+  const dealt: Attributes[] = [
+    { name: 'lion', attack: 5, defense: 2 },
+    { name: 'wall', attack: 1, defense: 6 },
+    { name: 'imp', attack: 1, defense: 1 },
+    { name: 'spark', kind: 'spell' },
+    { name: 'wolf', attack: 3, defense: 3 },
+    { name: 'bear', attack: 4, defense: 4 },
+  ];
+  const board: Partial<BoardLayoutInput> = {
+    resources: [{ id: 'life', name: 'Life', start: 10, loseAt: 0 }],
+    combat: {
+      zones: ['play'],
+      attack: 'attack',
+      defense: { upright: 'attack', turned: 'defense' },
+      destroyTo: 'discard',
+      damage: 'life',
+    },
+    triggers: [
+      {
+        name: 'Spark',
+        on: 'onTable',
+        zones: ['trick'],
+        when: [{ check: 'attributeIs', attribute: 'name', value: 'spark' }],
+        then: [
+          { effect: 'changeResource', resource: 'life', amount: -3, who: 'others' },
+          { effect: 'draw', deckId: 'pile', count: 1 },
+          { effect: 'moveLandedTo', toZone: 'won' },
+        ],
+      },
+    ],
+  };
+  const lifeOf = (table: Table, id: string) => player(table, id).resources.life;
+  const onBoard = (table: Table, name: string) =>
+    Object.values(table.viewFor(A).board!.cards)
+      .flat()
+      .find((card) => card.face?.attributes.name === name)!;
+  const zoneOf = (table: Table, name: string) =>
+    Object.entries(table.viewFor(A).board!.cards).find(([, cards]) =>
+      cards.some((c) => c.face?.attributes.name === name),
+    )?.[0];
+  function summon(table: Table, owner: string, name: string) {
+    const card = handOf(table, owner).find((c) => c.face?.attributes.name === name)!;
+    expect(table.playCards(owner, [card.id], 'play')).toEqual({ ok: true });
+    return card.id;
+  }
+
+  it('destroys the weaker attacker-position card and deals the difference', () => {
+    const table = cardTable({ board, dealt });
+    const lion = summon(table, A, 'lion');
+    summon(table, B, 'wolf');
+    expect(table.declareAttack(A, lion, { cardId: onBoard(table, 'wolf').id })).toEqual({ ok: true });
+    expect(table.viewFor(B).battle).toMatchObject({ attackerId: lion, targetPlayer: B, by: A });
+    expect(table.resolveAttack(B)).toEqual({ ok: true });
+    expect(zoneOf(table, 'wolf')).toBe('discard');
+    expect(lifeOf(table, B)).toBe(8);
+    expect(table.declareAttack(A, lion, { playerId: B })).toEqual({ ok: false, error: 'CANNOT_ATTACK' });
+  });
+
+  it('lets a defending (turned) card survive and bounces damage back on the attacker', () => {
+    const table = cardTable({ board, dealt });
+    const lion = summon(table, A, 'lion');
+    const wall = summon(table, B, 'wall');
+    table.rotateCard(B, wall, 1);
+    table.declareAttack(A, lion, { cardId: wall });
+    table.resolveAttack(A);
+    expect(zoneOf(table, 'wall')).toBe('play');
+    expect(zoneOf(table, 'lion')).toBe('play');
+    expect(lifeOf(table, A)).toBe(9);
+  });
+
+  it('turns a face-down defender face up when it is attacked', () => {
+    const table = cardTable({ board, dealt });
+    const bear = summon(table, C, 'bear');
+    const wolf = summon(table, B, 'wolf');
+    table.flipCard(B, wolf);
+    table.rotateCard(B, wolf, 1);
+    expect(table.viewFor(C).board!.cards.play!.find((c) => c.id === wolf)?.face).toBeNull();
+    table.declareAttack(C, bear, { cardId: wolf });
+    table.resolveAttack(C);
+    expect(zoneOf(table, 'wolf')).toBe('discard');
+    expect(lifeOf(table, B)).toBe(10);
+  });
+
+  it('allows a direct attack only when the player has no cards to defend', () => {
+    const table = cardTable({ board, dealt });
+    const lion = summon(table, A, 'lion');
+    summon(table, B, 'wolf');
+    expect(table.declareAttack(A, lion, { playerId: B })).toEqual({ ok: false, error: 'TARGET_HAS_DEFENDERS' });
+    expect(table.declareAttack(A, lion, { playerId: C })).toEqual({ ok: true });
+    table.resolveAttack(C);
+    expect(lifeOf(table, C)).toBe(5);
+  });
+
+  it('lets a trap answer first: the attack fizzles if the attacker is gone, or can be cancelled', () => {
+    const table = cardTable({ board, dealt });
+    const lion = summon(table, A, 'lion');
+    const wolf = summon(table, B, 'wolf');
+    table.declareAttack(A, lion, { cardId: wolf });
+    expect(table.declareAttack(A, lion, { cardId: wolf })).toEqual({ ok: false, error: 'BATTLE_PENDING' });
+    expect(table.cancelAttack(C)).toEqual({ ok: false, error: 'NOT_IN_BATTLE' });
+    expect(table.moveCard(B, lion, 'discard')).toEqual({ ok: true });
+    table.resolveAttack(B);
+    expect(zoneOf(table, 'wolf')).toBe('play');
+    expect(lifeOf(table, B)).toBe(10);
+  });
+
+  it('refuses attacks with a turned card or on your own card', () => {
+    const table = cardTable({ board, dealt });
+    const lion = summon(table, A, 'lion');
+    expect(table.declareAttack(A, lion, { cardId: lion })).toEqual({ ok: false, error: 'TARGET_NOT_ENEMY' });
+    const wolf = summon(table, B, 'wolf');
+    table.rotateCard(A, lion, 1);
+    expect(table.declareAttack(A, lion, { cardId: wolf })).toEqual({ ok: false, error: 'CANNOT_ATTACK' });
+    expect(table.declareAttack(B, lion, { cardId: wolf })).toEqual({ ok: false, error: 'NOT_YOUR_CARD' });
+  });
+
+  it('runs a spell: others lose life, its player draws, and the spell leaves the zone', () => {
+    const table = cardTable({ board, dealt, pile: [{ name: 'fresh' }] });
+    const spark = handOf(table, A).find((c) => c.face?.attributes.name === 'spark')!;
+    table.playCards(A, [spark.id], 'trick');
+    expect([lifeOf(table, A), lifeOf(table, B), lifeOf(table, C)]).toEqual([10, 7, 7]);
+    expect(handOf(table, A).map((c) => c.face?.attributes.name)).toContain('fresh');
+    expect(zoneOf(table, 'spark')).toBe('won');
+  });
+
+  it('ends the game when only one player still has life', () => {
+    const table = cardTable({ board, dealt });
+    table.adjustResource(A, B, 'life', -10);
+    expect(table.viewFor(A).winner).toBeNull();
+    table.adjustResource(A, C, 'life', -10);
+    expect(table.viewFor(A).winner).toBe(A);
+  });
+});
