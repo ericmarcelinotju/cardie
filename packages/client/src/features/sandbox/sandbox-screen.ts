@@ -75,8 +75,13 @@ export class SandboxScreen implements GameScreen {
         view,
         onStartTurns: () => this.connection.act({ type: 'startTurns' }),
         onPass: () => this.connection.act({ type: 'pass' }),
+        onEndTurn: () => this.connection.act({ type: 'endTurn' }),
       });
-      return [turns, this.selectionBar(view), handCounts(view), this.deckPanel.element, rules];
+      const players = handCounts({
+        view,
+        onAdjustScore: (playerId, delta) => this.connection.act({ type: 'adjustScore', playerId, delta }),
+      });
+      return [turns, this.selectionBar(view), players, this.deckPanel.element, rules];
     }
     if (isHost) return [this.setupPanel.element];
     return [el('section', { class: 'panel' }, el('p', {}, t.table.waitingForHost)), rules, this.deckPanel.element];
@@ -94,6 +99,7 @@ export class SandboxScreen implements GameScreen {
         this.select(this.selection);
       },
       onPlace: (zoneId) => this.moveSelectionTo(zoneId),
+      onGive: (playerId) => this.giveSelectionTo(playerId),
     });
   }
 
@@ -108,6 +114,7 @@ export class SandboxScreen implements GameScreen {
     const selection = this.selection;
     if (selection?.from !== 'board') return null;
     const card = findBoardCard(view, selection.cardId);
+    const takeable = view.board?.layout.zones.find((zone) => zone.id === selection.zoneId)?.takeable ?? 'no';
     return el(
       'section',
       { class: 'panel selection-bar' },
@@ -116,6 +123,9 @@ export class SandboxScreen implements GameScreen {
       el(
         'div',
         { class: 'row' },
+        takeable === 'no'
+          ? null
+          : el('button', { type: 'button', onClick: () => this.take(selection.cardId) }, t.selection.take),
         el('button', { type: 'button', onClick: () => this.flip(selection.cardId) }, t.selection.flip),
         el(
           'button',
@@ -155,6 +165,18 @@ export class SandboxScreen implements GameScreen {
         ? { type: 'playCards', cardIds: selection.cardIds, zoneId }
         : { type: 'moveCard', cardId: selection.cardId, zoneId },
     );
+    this.select(null);
+  }
+
+  private giveSelectionTo(playerId: string): void {
+    const selection = this.selection;
+    if (selection?.from !== 'hand') return;
+    this.connection.act({ type: 'giveCards', cardIds: selection.cardIds, toPlayer: playerId });
+    this.select(null);
+  }
+
+  private take(cardId: string): void {
+    this.connection.act({ type: 'takeCard', cardId });
     this.select(null);
   }
 

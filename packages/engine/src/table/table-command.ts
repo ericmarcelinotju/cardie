@@ -23,6 +23,23 @@ export const TableCommandSchema = z.discriminatedUnion('type', [
     zoneId: IdSchema,
   }),
   z.object({ type: z.literal('startTurns') }),
+  z.object({
+    type: z.literal('drawCards'),
+    deckId: IdSchema,
+    count: z.int().min(1).max(LIMITS.cardsPerPlay).default(1),
+  }),
+  z.object({ type: z.literal('takeCard'), cardId: CardIdSchema }),
+  z.object({
+    type: z.literal('giveCards'),
+    cardIds: z.array(CardIdSchema).min(1).max(LIMITS.cardsPerPlay),
+    toPlayer: z.string().min(1).max(80),
+  }),
+  z.object({ type: z.literal('endTurn') }),
+  z.object({
+    type: z.literal('adjustScore'),
+    playerId: z.string().min(1).max(80),
+    delta: z.int().min(-LIMITS.scoreStep).max(LIMITS.scoreStep),
+  }),
   z.object({ type: z.literal('pass') }),
   z.object({ type: z.literal('moveCard'), cardId: CardIdSchema, zoneId: IdSchema }),
   z.object({ type: z.literal('flipCard'), cardId: CardIdSchema }),
@@ -54,6 +71,16 @@ export function executeCommand(table: Table, actor: PlayerId, command: TableComm
       return table.startTurns(actor);
     case 'pass':
       return table.pass(actor);
+    case 'drawCards':
+      return table.drawCards(actor, command.deckId, command.count);
+    case 'takeCard':
+      return table.takeCard(actor, command.cardId);
+    case 'giveCards':
+      return table.giveCards(actor, command.cardIds, command.toPlayer);
+    case 'endTurn':
+      return table.endTurn(actor);
+    case 'adjustScore':
+      return table.adjustScore(actor, command.playerId, command.delta);
     case 'moveCard':
       return table.moveCard(actor, command.cardId, command.zoneId);
     case 'flipCard':

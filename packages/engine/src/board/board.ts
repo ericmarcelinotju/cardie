@@ -1,6 +1,6 @@
 import { sideOf, type Card, type CardId } from '../card/card';
 import { fail, ok, type Result } from '../shared/result';
-import type { Effect, Trigger } from '../trigger/trigger';
+import { isTurnEffect, type Effect, type Trigger, type TurnEffect } from '../trigger/trigger';
 import { brokenTrigger, isRun, isSatisfied, triggersFor, type Landing, type ShownCard } from '../trigger/trigger-rules';
 import type { BoardLayout, Zone, ZoneId } from './board-layout';
 
@@ -78,8 +78,9 @@ export class Board {
   /**
    * Puts cards on top of a zone and fires the triggers whose requirements hold.
    * Call checkPlacement first for player moves; deals skip it so a failed requirement only skips effects.
+   * Returns the turn effects that fired, for the table to apply.
    */
-  land(zoneId: ZoneId, cards: PlacedCard[], sourceZoneId: ZoneId | null): void {
+  land(zoneId: ZoneId, cards: PlacedCard[], sourceZoneId: ZoneId | null): TurnEffect[] {
     const landing = this.landing(zoneId, cards);
     const previousCount = this.cardsIn(zoneId).length;
     this.cardsByZone.get(zoneId)?.push(...cards);
@@ -88,10 +89,21 @@ export class Board {
       cards.map((placed) => placed.card.id),
     );
     this.landedZones.add(zoneId);
+    const turnEffects: TurnEffect[] = [];
     for (const trigger of triggersFor(this.layout, landing)) {
       if (!isSatisfied(this.layout, trigger, landing)) continue;
-      trigger.then.forEach((effect) => this.apply(effect, { zoneId, sourceZoneId, previousCount, side: trigger.side }));
+      for (const effect of trigger.then) {
+        if (isTurnEffect(effect)) turnEffects.push(effect);
+        else this.apply(effect, { zoneId, sourceZoneId, previousCount, side: trigger.side });
+      }
     }
+    return turnEffects;
+  }
+
+  /** Removes and returns the bottom cards of a zone, leaving its top `keep` cards. */
+  takeAllBut(zoneId: ZoneId, keep: number): PlacedCard[] {
+    const cards = this.cardsByZone.get(zoneId) ?? [];
+    return cards.splice(0, Math.max(0, cards.length - keep));
   }
 
   /** Moves every card in the zone to another zone. */
@@ -103,6 +115,11 @@ export class Board {
   /** Removes the card at `index` and everything on top of it. */
   takeFrom(zoneId: ZoneId, index: number): PlacedCard[] {
     return this.cardsByZone.get(zoneId)?.splice(index) ?? [];
+  }
+
+  /** Removes just the card at `index`, leaving the cards on top of it in place. */
+  removeAt(zoneId: ZoneId, index: number): PlacedCard | undefined {
+    return this.cardsByZone.get(zoneId)?.splice(index, 1)[0];
   }
 
   locate(cardId: CardId): CardLocation | undefined {
@@ -133,7 +150,10 @@ export class Board {
     };
   }
 
-  private apply(effect: Effect, { zoneId, sourceZoneId, previousCount, side }: EffectContext): void {
+  private apply(
+    effect: Exclude<Effect, TurnEffect>,
+    { zoneId, sourceZoneId, previousCount, side }: EffectContext,
+  ): void {
     switch (effect.effect) {
       case 'moveCoveredTo': {
         const covered = this.cardsByZone.get(zoneId)?.splice(0, previousCount) ?? [];

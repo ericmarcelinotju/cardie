@@ -13,6 +13,10 @@ export interface PlayerView {
   handCount: number;
   connected: boolean;
   isHost: boolean;
+  /** Kept by the host or by won tricks; public. */
+  score: number;
+  /** Tricks won since turns last started. */
+  tricks: number;
 }
 
 export interface DeckView {
@@ -21,6 +25,7 @@ export interface DeckView {
   count: number;
   topBack: CardSide | null;
   cardSize: CardSize;
+  drawableBy: 'host' | 'anyone';
 }
 
 export interface BoardCardView extends CardView {
@@ -43,6 +48,6 @@ export interface TableView {
   decks: DeckView[];
   board: BoardView | null;
   /** null until the host starts turns (only boards with a turn setup have them). */
-  turns: TurnView | null;
+  turns: (TurnView & { draws: number; played: boolean }) | null;
   winner: PlayerId | null;
 }

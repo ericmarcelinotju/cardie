@@ -41,8 +41,17 @@ export class DeckPanel {
 
   private deckRow(deck: DeckView, view: TableView, isHost: boolean): HTMLElement {
     const summary = el('p', {}, el('strong', {}, deck.name), ` — ${t.table.cards(deck.count)}`);
-    if (!isHost || view.phase !== 'playing') return el('div', { class: 'deck' }, summary);
-    return el('div', { class: 'deck' }, summary, this.shuffleButton(deck), this.dealForm(deck, view));
+    if (view.phase !== 'playing') return el('div', { class: 'deck' }, summary);
+    const draw =
+      isHost || deck.drawableBy === 'anyone'
+        ? el(
+            'button',
+            { type: 'button', onClick: () => this.send({ type: 'drawCards', deckId: deck.id, count: 1 }) },
+            t.decks.draw,
+          )
+        : null;
+    if (!isHost) return el('div', { class: 'deck' }, summary, draw);
+    return el('div', { class: 'deck' }, summary, draw, this.shuffleButton(deck), this.dealForm(deck, view));
   }
 
   private shuffleButton(deck: DeckView): HTMLElement {

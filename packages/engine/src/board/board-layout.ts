@@ -3,7 +3,7 @@ import { TagSchema } from '../card/card';
 import { IdSchema } from '../deck/deck-definition';
 import { LIMITS } from '../shared/limits';
 import { CombinationSchema } from '../trigger/combination';
-import { TriggerSchema } from '../trigger/trigger';
+import { flatten, TriggerSchema } from '../trigger/trigger';
 import { TurnConfigSchema } from './turn-config';
 
 const GridCoordinateSchema = z
@@ -13,6 +13,10 @@ const GridCoordinateSchema = z
 
 export const ZonePermissionSchema = z.enum(['anyone', 'host']);
 export type ZonePermission = z.infer<typeof ZonePermissionSchema>;
+
+/** Whether players may take cards from this zone into their hand: never, only the top card, or any card. */
+export const ZoneTakeSchema = z.enum(['no', 'top', 'any']);
+export type ZoneTake = z.infer<typeof ZoneTakeSchema>;
 
 export const ZoneDisplaySchema = z.enum(['stack', 'fan', 'cascade']);
 export type ZoneDisplay = z.infer<typeof ZoneDisplaySchema>;
@@ -30,6 +34,7 @@ export const ZoneSchema = z.object({
   acceptsTags: z.array(TagSchema).max(LIMITS.tagsPerCard).default([]),
   /** How the zone's cards are drawn: piled up, spread sideways, or overlapping downwards like solitaire. */
   display: ZoneDisplaySchema.default('fan'),
+  takeable: ZoneTakeSchema.default('no'),
 });
 export type Zone = z.infer<typeof ZoneSchema>;
 export type ZoneInput = z.input<typeof ZoneSchema>;
@@ -58,13 +63,20 @@ export const BoardLayoutSchema = z
       for (const zoneId of targets.filter((id) => !ids.has(id))) {
         ctx.addIssue({ code: 'custom', message: `trigger "${trigger.name}" names unknown zone "${zoneId}"` });
       }
-      const names = trigger.require.flatMap((c) => (c.check === 'combination' ? c.names : []));
+      const names = [...trigger.require, ...trigger.when]
+        .flatMap(flatten)
+        .flatMap((c) => (c.check === 'combination' ? c.names : []));
       for (const name of names.filter((n) => !combinationNames.has(n))) {
         ctx.addIssue({ code: 'custom', message: `trigger "${trigger.name}" names unknown combination "${name}"` });
       }
     }
     const allPass = layout.turns?.whenAllPass;
-    for (const zoneId of [...(allPass?.clearZones ?? []), ...(allPass ? [allPass.toZone] : [])]) {
+    const tricks = layout.turns?.tricks;
+    const turnZones = [
+      ...(allPass ? [...allPass.clearZones, allPass.toZone] : []),
+      ...(tricks ? [tricks.zone, tricks.toZone] : []),
+    ];
+    for (const zoneId of turnZones) {
       if (!ids.has(zoneId)) ctx.addIssue({ code: 'custom', message: `turns name unknown zone "${zoneId}"` });
     }
   });

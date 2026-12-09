@@ -1,4 +1,4 @@
-import type { Combination, Condition, Effect, Trigger, TurnConfig } from '@tabletop/engine';
+import type { BasicCondition, Combination, Condition, Effect, Trigger, TurnConfig } from '@tabletop/engine';
 import { t } from '../../shared/i18n';
 
 const runOf = (step: -1 | 1, attribute: string, sameAttribute?: string) =>
@@ -10,11 +10,18 @@ export const formatAttributes = (attributes: Record<string, string | number>) =>
     .join(', ');
 
 export function describeCondition(condition: Condition): string {
+  if (condition.check === 'anyOf') return `${condition.options.map(describeBasicCondition).join(', or ')}`;
+  return describeBasicCondition(condition);
+}
+
+function describeBasicCondition(condition: BasicCondition): string {
   switch (condition.check) {
     case 'compareWithCovered':
       return `its ${condition.attribute} is ${t.triggers.relations[condition.relation]} the covered card's`;
     case 'attributeIs':
       return `its ${condition.attribute} is ${condition.value}`;
+    case 'coveredIs':
+      return `the covered card's ${condition.attribute} is ${condition.value}`;
     case 'movedAsRun':
       return `cards moved together run ${runOf(condition.step, condition.attribute, condition.sameAttribute)}`;
     case 'combination':
@@ -36,6 +43,12 @@ export function describeEffect(effect: Effect): string {
       return `move the previous cards to ${effect.toZone}`;
     case 'collectRun':
       return `move a run of ${effect.length} (${runOf(effect.step, effect.attribute, effect.sameAttribute)}) to ${effect.toZone}`;
+    case 'skipNextPlayer':
+      return 'the next player is skipped';
+    case 'reverseTurnOrder':
+      return 'play changes direction';
+    case 'nextPlayerDraws':
+      return `the next player draws ${effect.count} from ${effect.deckId}${effect.andSkips ? ' and is skipped' : ''}`;
   }
 }
 
@@ -47,6 +60,7 @@ export function describeTrigger(trigger: Trigger): string[] {
       .filter(Boolean)
       .join(' · '),
     ...trigger.require.map((condition) => `${t.triggers.onlyIf} ${describeCondition(condition)}`),
+    ...(trigger.when ?? []).map((condition) => `${t.triggers.when} ${describeCondition(condition)}`),
     ...trigger.then.map((effect) => `${t.triggers.then} ${describeEffect(effect)}`),
   ];
 }
@@ -70,8 +84,15 @@ export function describeTurns(turns: TurnConfig): string[] {
       : first.rule === 'holding'
         ? t.turns.firstPlayerHolding(formatAttributes(first.attributes))
         : t.turns.firstPlayerLowest(first.attribute),
-    turns.allowPass ? t.turns.allowPass : null,
+    turns.allowPass ? (turns.leaderMustPlay ? t.turns.allowPass : t.turns.allowPassAnyone) : null,
     turns.whenAllPass ? t.turns.whenAllPass(turns.whenAllPass.clearZones.join(', '), turns.whenAllPass.toZone) : null,
     turns.winWhenHandEmpty ? t.turns.winWhenHandEmpty : null,
+    turns.endTurn === 'manual' ? t.turns.manualEnd : null,
+    turns.drawsPerTurn ? t.turns.drawsPerTurn(turns.drawsPerTurn) : null,
+    turns.tricks ? t.turns.tricks(turns.tricks.zone, turns.tricks.follow, turns.tricks.rank) : null,
+    turns.tricks?.trump
+      ? t.turns.trump(formatAttributes({ [turns.tricks.trump.attribute]: turns.tricks.trump.value }))
+      : null,
+    turns.tricks?.points ? t.turns.trickPoints(turns.tricks.points) : null,
   ].filter((line): line is string => line !== null);
 }

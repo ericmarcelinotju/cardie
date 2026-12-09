@@ -21,6 +21,10 @@ export const DeckDefinitionSchema = z
     name: z.string().trim().min(1).max(LIMITS.nameLength),
     size: CardSizeSchema.default(DEFAULT_CARD_SIZE),
     cards: z.array(DeckCardEntrySchema).min(1),
+    /** Who may draw from this deck into their own hand; the host can always deal. */
+    drawableBy: z.enum(['host', 'anyone']).default('host'),
+    /** When the deck runs out, shuffle this zone back in, leaving its top `keepTop` cards (a discard pile). */
+    refillFrom: z.object({ zone: IdSchema, keepTop: z.int().min(0).max(10).default(1) }).optional(),
   })
   .refine((deck) => countCards(deck.cards) <= LIMITS.cardsPerDeck, {
     message: `a deck may hold at most ${LIMITS.cardsPerDeck} cards`,

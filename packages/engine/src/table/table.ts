@@ -14,13 +14,27 @@ import { TurnOrder } from './turn-order';
 import { AssetStore } from './asset-store';
 import type { TurnConfig } from '../board/turn-config';
 import { hasAttributes, lowestBy } from '../trigger/trigger-rules';
+import type { TurnEffect } from '../trigger/trigger';
+import { trickWinner } from './tricks';
 
 interface Player {
   id: PlayerId;
   nickname: string;
   hand: Hand;
   connected: boolean;
+  score: number;
+  tricks: number;
 }
+
+/** What the current player has done this turn. */
+interface TurnProgress {
+  played: boolean;
+  draws: number;
+  /** Turn effects of plays made this turn, applied when a manual turn ends. */
+  effects: TurnEffect[];
+}
+
+const freshTurn = (): TurnProgress => ({ played: false, draws: 0, effects: [] });
 
 type TableResult = Result<TableError>;
 type Receiver = (card: Card) => void;
@@ -37,6 +51,7 @@ export class Table {
   private board: Board | null = null;
   private turns: TurnOrder | null = null;
   private winner: PlayerId | null = null;
+  private progress: TurnProgress = freshTurn();
   private readonly assets = new AssetStore();
 
   constructor(private readonly random: RandomSource) {}
@@ -44,7 +59,7 @@ export class Table {
   addPlayer(id: PlayerId, nickname: string): TableResult {
     if (this.players.has(id)) return fail('PLAYER_EXISTS');
     if (this.players.size >= LIMITS.maxPlayers) return fail('TABLE_FULL');
-    this.players.set(id, { id, nickname, hand: new Hand(), connected: true });
+    this.players.set(id, { id, nickname, hand: new Hand(), connected: true, score: 0, tricks: 0 });
     this.hostId ??= id;
     return ok();
   }
@@ -132,6 +147,8 @@ export class Table {
     const cards = cardIds.map((id) => hand.list().find((candidate) => candidate.id === id));
     if (new Set(cardIds).size !== cardIds.length || cards.some((card) => !card)) return fail('CARD_NOT_IN_HAND');
     const group = cards as Card[];
+    const trickRefusal = this.trickRefusal(group, zoneId, hand);
+    if (trickRefusal) return fail(trickRefusal);
 
     const faceUp = board.findZone(zoneId)?.faceUp ?? true;
     const placed = group.map((card) => ({ card, faceUp, placedBy: actor, rotation: 0 as const }));
@@ -143,8 +160,89 @@ export class Table {
     });
     if (!allowed.ok) return allowed;
     group.forEach((card) => hand.take(card.id));
-    board.land(zoneId, placed, null);
-    this.afterPlay(actor);
+    const effects = board.land(zoneId, placed, null);
+    this.afterPlay(actor, effects);
+    this.resolveTrick(zoneId);
+    return ok();
+  }
+
+  /** Draws cards from a deck into the actor's own hand, refilling the deck from its discard zone if it runs out. */
+  drawCards(actor: PlayerId, deckId: DeckId, count: number): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    const deck = this.decks.get(deckId);
+    const hand = this.players.get(actor)?.hand;
+    if (!deck) return fail('UNKNOWN_DECK');
+    if (!hand) return fail('UNKNOWN_PLAYER');
+    if (actor !== this.hostId && deck.rules.drawableBy !== 'anyone') return fail('NOT_ALLOWED_TO_DRAW');
+    const denied = this.requireTurn(actor) ?? this.requireDrawAllowance(count);
+    if (denied) return denied;
+    let drawn = 0;
+    for (; drawn < count; drawn++) {
+      const card = this.drawFrom(deck);
+      if (!card) break;
+      hand.add(card);
+    }
+    if (drawn === 0) return fail('DECK_EMPTY');
+    this.progress.draws += drawn;
+    return ok();
+  }
+
+  /** Takes a board card into the actor's hand, if its zone allows it (e.g. the top of a discard pile). */
+  takeCard(actor: PlayerId, cardId: CardId): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    const board = this.board;
+    const from = board?.locate(cardId);
+    const hand = this.players.get(actor)?.hand;
+    if (!board || !from) return fail('CARD_NOT_ON_BOARD');
+    if (!hand) return fail('UNKNOWN_PLAYER');
+    const take = board.findZone(from.zoneId)?.takeable ?? 'no';
+    if (take === 'no') return fail('ZONE_NOT_TAKEABLE');
+    if (take === 'top' && from.index !== board.cardsIn(from.zoneId).length - 1) return fail('ONLY_TOP_CARD');
+    const denied = this.requireTurn(actor) ?? this.requireDrawAllowance(1);
+    if (denied) return denied;
+    const taken = board.removeAt(from.zoneId, from.index);
+    if (taken) hand.add(taken.card);
+    this.progress.draws += 1;
+    return ok();
+  }
+
+  /** Hands cards to another player, e.g. passing three in Hearts or giving up the asked-for rank in Go Fish. */
+  giveCards(actor: PlayerId, cardIds: CardId[], toPlayer: PlayerId): TableResult {
+    if (this.phase !== 'playing') return fail('WRONG_PHASE');
+    if (this.winner) return fail('GAME_OVER');
+    const hand = this.players.get(actor)?.hand;
+    const receiver = this.players.get(toPlayer)?.hand;
+    if (!hand || !receiver) return fail('UNKNOWN_PLAYER');
+    if (actor === toPlayer) return fail('CANNOT_GIVE_TO_SELF');
+    if (new Set(cardIds).size !== cardIds.length || !cardIds.every((id) => hand.has(id))) {
+      return fail('CARD_NOT_IN_HAND');
+    }
+    cardIds.forEach((id) => {
+      const card = hand.take(id);
+      if (card) receiver.add(card);
+    });
+    return ok();
+  }
+
+  /** Ends a manual turn: after playing it moves on (applying turn effects), otherwise it counts as a pass. */
+  endTurn(actor: PlayerId): TableResult {
+    const config = this.board?.layout.turns;
+    if (!this.turns || !config) return fail('TURNS_NOT_STARTED');
+    if (config.endTurn !== 'manual') return fail('END_TURN_NOT_USED');
+    const denied = this.requireTurn(actor);
+    if (denied) return denied;
+    if (!this.progress.played) return this.pass(actor);
+    this.finishTurn(actor, this.progress.effects);
+    return ok();
+  }
+
+  /** The host keeps score for any game: points, chips, penalty cards… */
+  adjustScore(actor: PlayerId, playerId: PlayerId, delta: number): TableResult {
+    const denied = this.requireHostIn(actor, 'playing');
+    if (denied) return denied;
+    const player = this.players.get(playerId);
+    if (!player) return fail('UNKNOWN_PLAYER');
+    player.score += delta;
     return ok();
   }
 
@@ -157,6 +255,8 @@ export class Table {
     const first = this.firstPlayer(config.firstPlayer) ?? this.hostId ?? actor;
     this.turns = new TurnOrder([...this.players.keys()], first);
     this.winner = null;
+    this.progress = freshTurn();
+    this.players.forEach((player) => (player.tricks = 0));
     return ok();
   }
 
@@ -166,9 +266,10 @@ export class Table {
     if (!turns || !config) return fail('TURNS_NOT_STARTED');
     const denied = this.requireTurn(actor);
     if (denied) return denied;
-    if (!config.allowPass) return fail('PASS_NOT_ALLOWED');
+    if (!config.allowPass || (config.endTurn === 'manual' && this.progress.played)) return fail('PASS_NOT_ALLOWED');
     if (config.leaderMustPlay && turns.isLeading(actor)) return fail('LEADER_MUST_PLAY');
     const roundOver = turns.passed();
+    this.progress = freshTurn();
     const clearing = config.whenAllPass;
     if (roundOver && clearing) clearing.clearZones.forEach((zoneId) => this.board?.clear(zoneId, clearing.toZone));
     return ok();
@@ -201,8 +302,8 @@ export class Table {
       byHost: actor === this.hostId,
     });
     if (!allowed.ok) return allowed;
-    board.land(zoneId, board.takeFrom(from.zoneId, from.index), from.zoneId);
-    this.afterPlay(actor);
+    const effects = board.land(zoneId, board.takeFrom(from.zoneId, from.index), from.zoneId);
+    this.afterPlay(actor, effects);
     return ok();
   }
 
@@ -241,6 +342,8 @@ export class Table {
         handCount: player.hand.size,
         connected: player.connected,
         isHost: player.id === this.hostId,
+        score: player.score,
+        tricks: player.tricks,
       })),
       hand: (this.players.get(viewer)?.hand.list() ?? []).map(showCard),
       decks: [...this.decks.values()].map((deck) => ({
@@ -249,9 +352,10 @@ export class Table {
         count: deck.size,
         topBack: deck.topBack,
         cardSize: deck.cardSize,
+        drawableBy: deck.rules.drawableBy,
       })),
       board: this.board ? this.boardViewFor(viewer, this.board) : null,
-      turns: this.turns?.view() ?? null,
+      turns: this.turns ? { ...this.turns.view(), draws: this.progress.draws, played: this.progress.played } : null,
       winner: this.winner,
     };
   }
@@ -326,11 +430,84 @@ export class Table {
     return null;
   }
 
-  private afterPlay(actor: PlayerId): void {
-    if (!this.turns) return;
-    this.turns.played(actor);
+  private afterPlay(actor: PlayerId, effects: TurnEffect[]): void {
+    const config = this.board?.layout.turns;
+    if (!this.turns || !config) return;
     const emptied = this.players.get(actor)?.hand.size === 0;
-    if (this.board?.layout.turns?.winWhenHandEmpty && emptied) this.winner = actor;
+    if (config.winWhenHandEmpty && emptied) this.winner = actor;
+    this.progress.played = true;
+    if (config.endTurn === 'manual') this.progress.effects.push(...effects);
+    else this.finishTurn(actor, effects);
+  }
+
+  /** Reversal changes who is next; skips and draws hit the player after the turn has moved on. */
+  private finishTurn(actor: PlayerId, effects: TurnEffect[]): void {
+    const turns = this.turns;
+    if (!turns) return;
+    effects.filter((e) => e.effect === 'reverseTurnOrder').forEach(() => turns.reverse());
+    turns.played(actor);
+    for (const effect of effects) {
+      if (effect.effect === 'skipNextPlayer') turns.skip();
+      if (effect.effect === 'nextPlayerDraws') {
+        const victim = this.players.get(turns.current ?? '');
+        const deck = this.decks.get(effect.deckId);
+        for (let i = 0; victim && deck && i < effect.count; i++) {
+          const card = this.drawFrom(deck);
+          if (card) victim.hand.add(card);
+        }
+        if (effect.andSkips) turns.skip();
+      }
+    }
+    this.progress = freshTurn();
+  }
+
+  private drawFrom(deck: Deck): Card | undefined {
+    const refill = deck.rules.refillFrom;
+    if (deck.size === 0 && refill && this.board?.findZone(refill.zone)) {
+      const cards = this.board.takeAllBut(refill.zone, refill.keepTop).map((placed) => placed.card);
+      deck.refill(cards, this.random);
+    }
+    return deck.draw();
+  }
+
+  private requireDrawAllowance(count: number): TableResult | null {
+    const limit = this.board?.layout.turns?.drawsPerTurn;
+    if (!this.turns || limit === undefined) return null;
+    return this.progress.draws + count > limit ? fail('DRAW_LIMIT') : null;
+  }
+
+  /** In the trick zone: one card at a time, following the lead if the hand can. */
+  private trickRefusal(cards: Card[], zoneId: ZoneId, hand: Hand): TableError | null {
+    const tricks = this.board?.layout.turns?.tricks;
+    if (!tricks || tricks.zone !== zoneId) return null;
+    const [card] = cards;
+    if (!card || cards.length !== 1) return 'ONE_CARD_PER_TRICK';
+    const lead = this.board?.cardsIn(zoneId)[0]?.card.face.attributes[tricks.follow];
+    if (lead === undefined || card.face.attributes[tricks.follow] === lead) return null;
+    const canFollow = hand.list().some((held) => held.face.attributes[tricks.follow] === lead);
+    return canFollow ? 'MUST_FOLLOW' : null;
+  }
+
+  /** Once everyone has played to the trick, the winner scores it, the cards go away and the winner leads. */
+  private resolveTrick(zoneId: ZoneId): void {
+    const tricks = this.board?.layout.turns?.tricks;
+    const board = this.board;
+    if (!tricks || !board || tricks.zone !== zoneId) return;
+    const seats = this.turns?.view().order.length ?? this.players.size;
+    const played = board.cardsIn(zoneId);
+    if (played.length < seats) return;
+    const winnerId = trickWinner(played, tricks);
+    const winner = winnerId ? this.players.get(winnerId) : undefined;
+    if (winner) {
+      winner.tricks += 1;
+      winner.score += played.reduce((sum, { card }) => {
+        const points = tricks.points ? card.face.attributes[tricks.points] : undefined;
+        return sum + (typeof points === 'number' ? points : 0);
+      }, 0);
+      this.turns?.leadWith(winner.id);
+    }
+    board.clear(zoneId, tricks.toZone);
+    this.progress = freshTurn();
   }
 
   private requireHost(actor: PlayerId): TableResult | null {

@@ -2,6 +2,8 @@ import { GameDefinitionSchema, Table } from '@tabletop/engine';
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '.';
 import { bigTwo } from './big-two';
+import { crazyEights } from './crazy-eights';
+import { hearts } from './hearts';
 import { spiderSolitaire } from './spider';
 
 const firstIndexRandom = { int: () => 0 };
@@ -93,5 +95,85 @@ describe('Big Two preset', () => {
     expect(view.turns).toMatchObject({ current: second, lastPlayer: null });
     expect(view.board?.cards.table).toHaveLength(0);
     expect(table.pass(second)).toEqual({ ok: false, error: 'LEADER_MUST_PLAY' });
+  });
+});
+
+function presetTable(definitionInput: unknown, players: string[]) {
+  const definition = GameDefinitionSchema.parse(definitionInput);
+  const table = new Table(firstIndexRandom);
+  players.forEach((id) => table.addPlayer(id, id));
+  const [host] = players as [string];
+  table.configureBoard(host, definition.board);
+  definition.decks.forEach((deck) => table.registerDeck(host, deck));
+  table.startGame(host);
+  return table;
+}
+
+type Shown = { face: { attributes: Record<string, string | number> } | null };
+const valueOf = (card: Shown, name: string) => card.face?.attributes[name];
+
+describe('Crazy Eights preset', () => {
+  const PLAYERS = ['p1', 'p2', 'p3'];
+
+  it('only accepts a matching card or an 8, and lets players draw', () => {
+    const table = presetTable(crazyEights, PLAYERS);
+    table.deal('p1', {
+      deckId: 'cards',
+      to: { kind: 'players', playerIds: PLAYERS },
+      mode: { kind: 'count', count: 5 },
+    });
+    table.deal('p1', {
+      deckId: 'cards',
+      to: { kind: 'zones', zoneIds: ['discard'], faceUp: true },
+      mode: { kind: 'count', count: 1 },
+    });
+    table.startTurns('p1');
+    const top = table.viewFor('p1').board!.cards.discard![0]!;
+    const matches = (card: Shown) =>
+      valueOf(card, 'suit') === valueOf(top, 'suit') ||
+      valueOf(card, 'rank') === valueOf(top, 'rank') ||
+      valueOf(card, 'rank') === 8 ||
+      valueOf(top, 'rank') === 8;
+    const hand = table.viewFor('p1').hand;
+    const wrong = hand.find((card) => !matches(card));
+    if (wrong) expect(table.playCards('p1', [wrong.id], 'discard')).toMatchObject({ error: 'RULE_BROKEN' });
+    expect(table.drawCards('p1', 'cards', 1)).toEqual({ ok: true });
+    expect(table.viewFor('p1').hand).toHaveLength(6);
+    const right = table.viewFor('p1').hand.find(matches);
+    if (right) expect(table.playCards('p1', [right.id], 'discard')).toEqual({ ok: true });
+    else expect(table.pass('p1')).toEqual({ ok: true });
+    expect(table.drawCards('p1', 'cards', 1)).toEqual({ ok: false, error: 'NOT_YOUR_TURN' });
+  });
+});
+
+describe('Hearts preset', () => {
+  const PLAYERS = ['p1', 'p2', 'p3', 'p4'];
+
+  it('opens with the 2♣, makes players follow suit and gives the trick to the highest club', () => {
+    const table = presetTable(hearts, PLAYERS);
+    table.deal('p1', { deckId: 'cards', to: { kind: 'players', playerIds: PLAYERS }, mode: { kind: 'untilEmpty' } });
+    table.startTurns('p1');
+    const played: { player: string; card: Shown }[] = [];
+    for (let i = 0; i < 4; i++) {
+      const player = table.viewFor('p1').turns!.current!;
+      const hand = table.viewFor(player).hand;
+      const clubs = hand.filter((card) => valueOf(card, 'suit') === 'clubs');
+      const card = i === 0 ? clubs.find((c) => valueOf(c, 'rank') === 2)! : (clubs[0] ?? hand[0]!);
+      if (i > 0 && clubs.length > 0) {
+        const offSuit = hand.find((c) => valueOf(c, 'suit') !== 'clubs');
+        if (offSuit)
+          expect(table.playCards(player, [offSuit.id], 'trick')).toEqual({ ok: false, error: 'MUST_FOLLOW' });
+      }
+      expect(table.playCards(player, [card.id], 'trick')).toEqual({ ok: true });
+      played.push({ player, card });
+    }
+    const best = played
+      .filter(({ card }) => valueOf(card, 'suit') === 'clubs')
+      .sort((a, b) => (valueOf(b.card, 'order') as number) - (valueOf(a.card, 'order') as number))[0]!;
+    const points = played.reduce((sum, { card }) => sum + (valueOf(card, 'points') as number), 0);
+    const view = table.viewFor('p1');
+    expect(view.players.find((p) => p.id === best.player)).toMatchObject({ tricks: 1, score: points });
+    expect(view.turns?.current).toBe(best.player);
+    expect(view.board?.cards.taken).toHaveLength(4);
   });
 });

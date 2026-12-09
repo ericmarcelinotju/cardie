@@ -129,6 +129,7 @@ describe('hidden information', () => {
       count: 10,
       topBack: expect.objectContaining({ title: 'Back' }),
       cardSize: { width: 6.3, height: 8.8 },
+      drawableBy: 'host',
     });
   });
 

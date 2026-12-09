@@ -1,0 +1,305 @@
+import { describe, expect, it } from 'vitest';
+import { BoardLayoutSchema, type BoardLayoutInput } from '../board/board-layout';
+import type { Attributes } from '../card/card';
+import type { EffectInput } from '../trigger/trigger';
+import { DeckDefinitionSchema, type DeckDefinitionInput } from '../deck/deck-definition';
+import { Table } from './table';
+import { firstIndexRandom, zone } from './table.fixtures';
+
+const [A, B, C] = ['a', 'b', 'c'];
+const players = [A, B, C];
+
+interface Setup {
+  board?: Partial<BoardLayoutInput>;
+  /** Cards in the order they are dealt round-robin (a, b, c, a, …). */
+  dealt?: Attributes[];
+  /** Cards left in the draw pile after dealing, the first one on top. */
+  pile?: Attributes[];
+  deck?: Partial<DeckDefinitionInput>;
+}
+
+const title = (attributes: Attributes) => Object.values(attributes).join(' ');
+
+/** Three players, a dealt hand each, a "pile" deck and zones play / discard / tricks / won. */
+function cardTable({ board = {}, dealt = [], pile = [], deck = {} }: Setup) {
+  const table = new Table(firstIndexRandom);
+  players.forEach((id) => table.addPlayer(id, id.toUpperCase()));
+  const order = [...dealt, ...pile].reverse();
+  table.registerDeck(
+    A,
+    DeckDefinitionSchema.parse({
+      id: 'pile',
+      name: 'Pile',
+      cards: order.map((attributes) => ({ back: 'B', face: { title: title(attributes), attributes } })),
+      ...deck,
+    }),
+  );
+  table.configureBoard(
+    A,
+    BoardLayoutSchema.parse({
+      zones: [
+        zone({ id: 'play', col: 0 }),
+        zone({ id: 'discard', col: 1, takeable: 'top' }),
+        zone({ id: 'trick', col: 2 }),
+        zone({ id: 'won', col: 3, faceUp: false }),
+      ],
+      ...board,
+    }),
+  );
+  table.startGame(A);
+  if (dealt.length) {
+    table.deal(A, {
+      deckId: 'pile',
+      to: { kind: 'players', playerIds: players },
+      mode: { kind: 'count', count: dealt.length / players.length },
+    });
+  }
+  return table;
+}
+
+const handOf = (table: Table, player: string) => table.viewFor(player).hand;
+const cardIn = (table: Table, player: string, wanted: Attributes) =>
+  handOf(table, player).find((card) => title(card.face?.attributes ?? {}) === title(wanted))!.id;
+const current = (table: Table) => table.viewFor(A).turns?.current;
+const player = (table: Table, id: string) => table.viewFor(A).players.find((p) => p.id === id)!;
+
+describe('drawing from a deck', () => {
+  it('lets only the host draw unless the deck is drawable by anyone', () => {
+    const hostOnly = cardTable({ pile: [{ n: 1 }] });
+    expect(hostOnly.drawCards(B, 'pile', 1)).toEqual({ ok: false, error: 'NOT_ALLOWED_TO_DRAW' });
+    expect(hostOnly.drawCards(A, 'pile', 1)).toEqual({ ok: true });
+
+    const open = cardTable({ pile: [{ n: 1 }, { n: 2 }], deck: { drawableBy: 'anyone' } });
+    expect(open.drawCards(B, 'pile', 2)).toEqual({ ok: true });
+    expect(handOf(open, B)).toHaveLength(2);
+    expect(open.drawCards(B, 'pile', 1)).toEqual({ ok: false, error: 'DECK_EMPTY' });
+  });
+
+  it('limits draws per turn and keeps turn order', () => {
+    const table = cardTable({
+      pile: [{ n: 1 }, { n: 2 }, { n: 3 }],
+      deck: { drawableBy: 'anyone' },
+      board: { turns: { drawsPerTurn: 1, leaderMustPlay: false } },
+    });
+    table.startTurns(A);
+    expect(table.drawCards(B, 'pile', 1)).toEqual({ ok: false, error: 'NOT_YOUR_TURN' });
+    expect(table.drawCards(A, 'pile', 1)).toEqual({ ok: true });
+    expect(table.drawCards(A, 'pile', 1)).toEqual({ ok: false, error: 'DRAW_LIMIT' });
+    table.pass(A);
+    expect(table.drawCards(B, 'pile', 1)).toEqual({ ok: true });
+  });
+
+  it('shuffles the discard pile back in, leaving its top card, when the deck runs out', () => {
+    const table = cardTable({
+      dealt: [{ n: 1 }, { n: 2 }, { n: 3 }],
+      deck: { drawableBy: 'anyone', refillFrom: { zone: 'discard' } },
+    });
+    table.playCards(A, [cardIn(table, A, { n: 1 })], 'discard');
+    table.playCards(B, [cardIn(table, B, { n: 2 })], 'discard');
+    expect(table.drawCards(C, 'pile', 1)).toEqual({ ok: true });
+    expect(handOf(table, C).map((card) => card.face?.title)).toEqual(['3', '1']);
+    expect(table.viewFor(A).board?.cards.discard?.map((card) => card.face?.title)).toEqual(['2']);
+  });
+});
+
+describe('taking and giving cards', () => {
+  it('takes only the top card of a "top" zone, and nothing from a closed zone', () => {
+    const table = cardTable({ dealt: [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }, { n: 5 }, { n: 6 }] });
+    table.playCards(A, [cardIn(table, A, { n: 1 }), cardIn(table, A, { n: 4 })], 'discard');
+    table.playCards(B, [cardIn(table, B, { n: 2 })], 'play');
+    const [bottom, top] = table.viewFor(C).board!.cards.discard!;
+    expect(table.takeCard(C, bottom!.id)).toEqual({ ok: false, error: 'ONLY_TOP_CARD' });
+    expect(table.takeCard(C, top!.id)).toEqual({ ok: true });
+    expect(handOf(table, C)).toHaveLength(3);
+    const played = table.viewFor(C).board!.cards.play![0]!;
+    expect(table.takeCard(C, played.id)).toEqual({ ok: false, error: 'ZONE_NOT_TAKEABLE' });
+  });
+
+  it('gives cards to another player', () => {
+    const table = cardTable({ dealt: [{ n: 1 }, { n: 2 }, { n: 3 }] });
+    expect(table.giveCards(A, [cardIn(table, A, { n: 1 })], A)).toEqual({ ok: false, error: 'CANNOT_GIVE_TO_SELF' });
+    expect(table.giveCards(A, [cardIn(table, A, { n: 1 })], B)).toEqual({ ok: true });
+    expect(handOf(table, A)).toHaveLength(0);
+    expect(handOf(table, B)).toHaveLength(2);
+  });
+});
+
+describe('either-or rules', () => {
+  const crazyEights = {
+    name: 'Match suit or rank, or play an 8',
+    on: 'onCard' as const,
+    zones: ['discard'],
+    require: [
+      {
+        check: 'anyOf' as const,
+        options: [
+          { check: 'compareWithCovered' as const, attribute: 'suit', relation: 'same' as const },
+          { check: 'compareWithCovered' as const, attribute: 'rank', relation: 'same' as const },
+          { check: 'attributeIs' as const, attribute: 'rank', value: 8 },
+          { check: 'coveredIs' as const, attribute: 'rank', value: 8 },
+        ],
+      },
+    ],
+  };
+
+  it('accepts a card that meets any one of the options', () => {
+    const table = cardTable({
+      board: { triggers: [crazyEights] },
+      dealt: [
+        { suit: 'h', rank: 5 },
+        { suit: 'h', rank: 9 },
+        { suit: 's', rank: 5 },
+        { suit: 'c', rank: 8 },
+        { suit: 'd', rank: 2 },
+        { suit: 'c', rank: 3 },
+      ],
+    });
+    table.playCards(A, [cardIn(table, A, { suit: 'h', rank: 5 })], 'discard');
+    expect(table.playCards(B, [cardIn(table, B, { suit: 'd', rank: 2 })], 'discard')).toMatchObject({
+      error: 'RULE_BROKEN',
+    });
+    expect(table.playCards(B, [cardIn(table, B, { suit: 'h', rank: 9 })], 'discard')).toEqual({ ok: true });
+    expect(table.playCards(A, [cardIn(table, A, { suit: 'c', rank: 8 })], 'discard')).toEqual({ ok: true });
+    expect(table.playCards(B, [cardIn(table, B, { suit: 'd', rank: 2 })], 'discard')).toEqual({ ok: true });
+  });
+
+  it('refuses to read the covered card in an onTable trigger', () => {
+    const parsed = BoardLayoutSchema.safeParse({
+      zones: [zone({ id: 'play', col: 0 })],
+      triggers: [{ ...crazyEights, on: 'onTable', zones: ['play'] }],
+    });
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe('turn effects', () => {
+  const effectTrigger = (value: number, then: EffectInput[]) => ({
+    name: `Card ${value}`,
+    on: 'onTable' as const,
+    zones: ['play'],
+    when: [{ check: 'attributeIs' as const, attribute: 'n', value }],
+    then,
+  });
+  const dealt = [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }, { n: 5 }, { n: 6 }];
+
+  it('skips the next player', () => {
+    const table = cardTable({
+      dealt,
+      board: { turns: {}, triggers: [effectTrigger(1, [{ effect: 'skipNextPlayer' }])] },
+    });
+    table.startTurns(A);
+    table.playCards(A, [cardIn(table, A, { n: 1 })], 'play');
+    expect(current(table)).toBe(C);
+  });
+
+  it('reverses the direction of play', () => {
+    const table = cardTable({
+      dealt,
+      board: { turns: {}, triggers: [effectTrigger(1, [{ effect: 'reverseTurnOrder' }])] },
+    });
+    table.startTurns(A);
+    table.playCards(A, [cardIn(table, A, { n: 1 })], 'play');
+    expect(current(table)).toBe(C);
+    expect(table.viewFor(A).turns?.direction).toBe(-1);
+  });
+
+  it('makes the next player draw and lose their turn', () => {
+    const table = cardTable({
+      dealt,
+      pile: [{ n: 7 }, { n: 8 }],
+      board: {
+        turns: {},
+        triggers: [effectTrigger(1, [{ effect: 'nextPlayerDraws', deckId: 'pile', count: 2, andSkips: true }])],
+      },
+    });
+    table.startTurns(A);
+    table.playCards(A, [cardIn(table, A, { n: 1 })], 'play');
+    expect(handOf(table, B)).toHaveLength(4);
+    expect(current(table)).toBe(C);
+  });
+
+  it('applies effects when a manual turn ends, and lets the player play several times', () => {
+    const table = cardTable({
+      dealt,
+      board: { turns: { endTurn: 'manual' }, triggers: [effectTrigger(1, [{ effect: 'skipNextPlayer' }])] },
+    });
+    table.startTurns(A);
+    table.playCards(A, [cardIn(table, A, { n: 1 })], 'play');
+    table.playCards(A, [cardIn(table, A, { n: 4 })], 'discard');
+    expect(current(table)).toBe(A);
+    expect(table.pass(A)).toEqual({ ok: false, error: 'PASS_NOT_ALLOWED' });
+    expect(table.endTurn(A)).toEqual({ ok: true });
+    expect(current(table)).toBe(C);
+  });
+
+  it('only offers End turn on boards with manual turns', () => {
+    const table = cardTable({ dealt, board: { turns: {} } });
+    table.startTurns(A);
+    expect(table.endTurn(A)).toEqual({ ok: false, error: 'END_TURN_NOT_USED' });
+  });
+});
+
+describe('tricks', () => {
+  const tricks = (trump?: { attribute: string; value: string }) => ({
+    turns: {
+      allowPass: false,
+      tricks: { zone: 'trick', toZone: 'won', follow: 'suit', rank: 'rank', points: 'points', trump },
+    },
+  });
+  // a: h5 s2 · b: h9 hQ(3 points) · c: d14 h2
+  const dealt: Attributes[] = [
+    { suit: 'h', rank: 5 },
+    { suit: 'h', rank: 9 },
+    { suit: 'd', rank: 14 },
+    { suit: 's', rank: 2 },
+    { suit: 'h', rank: 12, points: 3 },
+    { suit: 'h', rank: 2 },
+  ];
+
+  it('makes players follow suit when they can, one card at a time', () => {
+    const table = cardTable({ dealt, board: tricks() });
+    table.startTurns(A);
+    expect(
+      table.playCards(A, [cardIn(table, A, { suit: 'h', rank: 5 }), cardIn(table, A, { suit: 's', rank: 2 })], 'trick'),
+    ).toEqual({ ok: false, error: 'ONE_CARD_PER_TRICK' });
+    table.playCards(A, [cardIn(table, A, { suit: 'h', rank: 5 })], 'trick');
+    table.playCards(B, [cardIn(table, B, { suit: 'h', rank: 9 })], 'trick');
+    expect(table.playCards(C, [cardIn(table, C, { suit: 'd', rank: 14 })], 'trick')).toEqual({
+      ok: false,
+      error: 'MUST_FOLLOW',
+    });
+  });
+
+  it('gives the trick to the highest card of the led suit, scores its points, and lets the winner lead', () => {
+    const table = cardTable({ dealt, board: tricks() });
+    table.startTurns(A);
+    table.playCards(A, [cardIn(table, A, { suit: 's', rank: 2 })], 'trick');
+    table.playCards(B, [cardIn(table, B, { suit: 'h', rank: 12, points: 3 })], 'trick');
+    table.playCards(C, [cardIn(table, C, { suit: 'd', rank: 14 })], 'trick');
+    expect(player(table, A)).toMatchObject({ tricks: 1, score: 3 });
+    expect(current(table)).toBe(A);
+    const board = table.viewFor(A).board!.cards;
+    expect(board.trick).toHaveLength(0);
+    expect(board.won).toHaveLength(3);
+  });
+
+  it('lets a trump beat the led suit', () => {
+    const table = cardTable({ dealt, board: tricks({ attribute: 'suit', value: 'd' }) });
+    table.startTurns(A);
+    table.playCards(A, [cardIn(table, A, { suit: 's', rank: 2 })], 'trick');
+    table.playCards(B, [cardIn(table, B, { suit: 'h', rank: 9 })], 'trick');
+    table.playCards(C, [cardIn(table, C, { suit: 'd', rank: 14 })], 'trick');
+    expect(player(table, C).tricks).toBe(1);
+    expect(current(table)).toBe(C);
+  });
+});
+
+describe('scores', () => {
+  it('lets the host adjust any score', () => {
+    const table = cardTable({ pile: [{ n: 1 }] });
+    expect(table.adjustScore(B, B, 5)).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect(table.adjustScore(A, B, 5)).toEqual({ ok: true });
+    expect(table.adjustScore(A, B, -2)).toEqual({ ok: true });
+    expect(player(table, B).score).toBe(3);
+  });
+});

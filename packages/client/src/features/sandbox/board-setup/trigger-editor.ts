@@ -2,22 +2,46 @@ import type { ConditionInput, EffectInput, Relation, SideChoice, TriggerEvent, T
 import { el } from '../../../shared/dom';
 import { t } from '../../../shared/i18n';
 import { formatAttributes } from '../trigger-text';
-import { numberField, parseAttributes, parseValue, selectField, splitList, textField } from './form-fields';
+import {
+  numberField,
+  parseAttributes,
+  parseValue,
+  selectField,
+  splitList,
+  textField,
+  toggleField,
+} from './form-fields';
 
 type Step = -1 | 1;
 
 type Check = ConditionInput['check'];
+type BasicConditionInput = Exclude<ConditionInput, { check: 'anyOf' }>;
+type BasicCheck = BasicConditionInput['check'];
 type EffectKind = EffectInput['effect'];
 
-const DEFAULT_CONDITIONS: Record<Check, ConditionInput> = {
+const DEFAULT_BASIC_CONDITIONS: Record<BasicCheck, BasicConditionInput> = {
   compareWithCovered: { check: 'compareWithCovered', attribute: 'rank', relation: 'oneLower' },
   attributeIs: { check: 'attributeIs', attribute: 'rank', value: 13 },
+  coveredIs: { check: 'coveredIs', attribute: 'rank', value: 8 },
   movedAsRun: { check: 'movedAsRun', attribute: 'rank', step: -1 },
   combination: { check: 'combination', names: [] },
   beatsCoveredGroup: { check: 'beatsCoveredGroup' },
   firstInZoneIncludes: { check: 'firstInZoneIncludes', attributes: { rank: 1 } },
   firstInZoneIncludesLowest: { check: 'firstInZoneIncludesLowest', attribute: 'rank' },
 };
+
+const DEFAULT_CONDITIONS: Record<Check, ConditionInput> = {
+  ...DEFAULT_BASIC_CONDITIONS,
+  anyOf: {
+    check: 'anyOf',
+    options: [
+      { check: 'compareWithCovered', attribute: 'suit', relation: 'same' },
+      { check: 'compareWithCovered', attribute: 'rank', relation: 'same' },
+    ],
+  },
+};
+
+const readsCovered = (check: Check) => check === 'compareWithCovered' || check === 'coveredIs';
 
 function defaultEffect(kind: EffectKind, zoneIds: string[]): EffectInput {
   const toZone = zoneIds[0] ?? '';
@@ -28,6 +52,12 @@ function defaultEffect(kind: EffectKind, zoneIds: string[]): EffectInput {
       return { effect: 'moveCoveredTo', toZone };
     case 'collectRun':
       return { effect: 'collectRun', attribute: 'rank', step: -1, length: 13, toZone };
+    case 'skipNextPlayer':
+      return { effect: 'skipNextPlayer' };
+    case 'reverseTurnOrder':
+      return { effect: 'reverseTurnOrder' };
+    case 'nextPlayerDraws':
+      return { effect: 'nextPlayerDraws', deckId: '', count: 2, andSkips: true };
   }
 }
 
@@ -63,13 +93,11 @@ function triggerForm(
   remove: () => void,
 ): HTMLElement {
   const s = t.setup;
-  const conditions = trigger.require ?? [];
   const effects = trigger.then ?? [];
+  const onCard = trigger.on === 'onCard';
+  const forTable = (conditions: ConditionInput[] = []) => conditions.map(withoutCovered).filter(isUsable);
   const setOn = (on: TriggerEvent) =>
-    update({ on, require: on === 'onTable' ? conditions.filter((c) => c.check !== 'compareWithCovered') : conditions });
-  const checkKinds = Object.fromEntries(
-    Object.entries(t.triggers.checks).filter(([kind]) => trigger.on === 'onCard' || kind !== 'compareWithCovered'),
-  ) as Record<Check, string>;
+    update(on === 'onTable' ? { on, require: forTable(trigger.require), when: forTable(trigger.when) } : { on });
 
   return el(
     'fieldset',
@@ -91,13 +119,9 @@ function triggerForm(
       textField((trigger.zones ?? []).join(', '), s.triggerZones, (raw) => update({ zones: splitList(raw) })),
     ),
     el('h4', {}, s.require),
-    ...conditions.map((condition, i) =>
-      ruleRow(
-        conditionFields(condition, (next) => update({ require: conditions.map((c, j) => (j === i ? next : c)) })),
-        () => update({ require: conditions.filter((_, j) => j !== i) }),
-      ),
-    ),
-    adder(s.addCondition, checkKinds, (kind) => update({ require: [...conditions, DEFAULT_CONDITIONS[kind]] })),
+    ...conditionList(trigger.require ?? [], onCard, (require) => update({ require })),
+    el('h4', {}, s.when),
+    ...conditionList(trigger.when ?? [], onCard, (when) => update({ when })),
     el('h4', {}, s.then),
     ...effects.map((effect, i) =>
       ruleRow(
@@ -109,7 +133,65 @@ function triggerForm(
   );
 }
 
-function conditionFields(condition: ConditionInput, set: (next: ConditionInput) => void): HTMLElement[] {
+function conditionList(
+  conditions: ConditionInput[],
+  onCard: boolean,
+  set: (conditions: ConditionInput[]) => void,
+): HTMLElement[] {
+  const checkKinds = Object.fromEntries(
+    Object.entries(t.triggers.checks).filter(([kind]) => onCard || !readsCovered(kind as Check)),
+  ) as Record<Check, string>;
+  return [
+    ...conditions.map((condition, i) =>
+      ruleRow(
+        conditionFields(condition, onCard, (next) => set(conditions.map((c, j) => (j === i ? next : c)))),
+        () => set(conditions.filter((_, j) => j !== i)),
+      ),
+    ),
+    adder(t.setup.addCondition, checkKinds, (kind) => set([...conditions, DEFAULT_CONDITIONS[kind]])),
+  ];
+}
+
+/** onTable triggers have no covered card, so options reading it are dropped. */
+function withoutCovered(condition: ConditionInput): ConditionInput {
+  if (condition.check !== 'anyOf') return condition;
+  return { ...condition, options: condition.options.filter((option) => !readsCovered(option.check)) };
+}
+
+const isUsable = (condition: ConditionInput) =>
+  condition.check === 'anyOf' ? condition.options.length >= 2 : !readsCovered(condition.check);
+
+function conditionFields(
+  condition: ConditionInput,
+  onCard: boolean,
+  set: (next: ConditionInput) => void,
+): HTMLElement[] {
+  if (condition.check !== 'anyOf') return basicConditionFields(condition, set);
+  const options = condition.options;
+  const kinds = Object.fromEntries(
+    Object.entries(t.triggers.checks).filter(([kind]) => kind !== 'anyOf' && (onCard || !readsCovered(kind as Check))),
+  ) as Record<BasicCheck, string>;
+  return [
+    el('strong', {}, t.triggers.checks.anyOf),
+    el(
+      'div',
+      { class: 'any-of' },
+      ...options.map((option, i) =>
+        ruleRow(
+          basicConditionFields(option, (next) =>
+            set({ ...condition, options: options.map((o, j) => (j === i ? next : o)) }),
+          ),
+          () => set({ ...condition, options: options.filter((_, j) => j !== i) }),
+        ),
+      ),
+      adder(t.setup.addOption, kinds, (kind) =>
+        set({ ...condition, options: [...options, DEFAULT_BASIC_CONDITIONS[kind]] }),
+      ),
+    ),
+  ];
+}
+
+function basicConditionFields(condition: BasicConditionInput, set: (next: BasicConditionInput) => void): HTMLElement[] {
   const s = t.setup;
   const label = el('strong', {}, t.triggers.checks[condition.check]);
   switch (condition.check) {
@@ -122,6 +204,7 @@ function conditionFields(condition: ConditionInput, set: (next: ConditionInput) 
         ),
       ];
     case 'attributeIs':
+    case 'coveredIs':
       return [
         label,
         textField(condition.attribute, s.attribute, (attribute) => set({ ...condition, attribute })),
@@ -172,6 +255,21 @@ function effectFields(effect: EffectInput, zoneIds: string[], set: (next: Effect
         sameAttributeField(effect, set),
         numberField(effect.length, s.length, (length) => set({ ...effect, length: length ?? 2 })),
         selectField(effect.toZone, s.toZone, zones, (toZone) => set({ ...effect, toZone })),
+      ];
+    case 'skipNextPlayer':
+    case 'reverseTurnOrder':
+      return [label];
+    case 'nextPlayerDraws':
+      return [
+        label,
+        textField(effect.deckId, s.deckId, (deckId) => set({ ...effect, deckId: deckId.trim() })),
+        numberField(effect.count, s.count, (count) => set({ ...effect, count: count ?? 1 })),
+        el(
+          'label',
+          { class: 'check' },
+          toggleField(effect.andSkips ?? false, s.andSkips, (andSkips) => set({ ...effect, andSkips })),
+          s.andSkips,
+        ),
       ];
   }
 }

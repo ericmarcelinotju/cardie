@@ -1,6 +1,6 @@
 import { sideOf, type AttributeValue, type Attributes, type Card } from '../card/card';
 import { beats, classify, type Combination } from './combination';
-import type { Condition, Relation, Trigger, TriggerEvent } from './trigger';
+import type { BasicCondition, Condition, Relation, Trigger, TriggerEvent } from './trigger';
 
 /** A card with the side it lands or lies on; rules read the side their trigger chooses. */
 export interface ShownCard {
@@ -36,14 +36,19 @@ export function triggersFor({ triggers }: RuleBook, landing: Landing): Trigger[]
   );
 }
 
-export function isSatisfied(rules: RuleBook, trigger: Trigger, landing: Landing): boolean {
+function allHold(rules: RuleBook, trigger: Trigger, conditions: Condition[], landing: Landing): boolean {
   const read = (shown: ShownCard) => sideOf(shown.card, shown.faceUp, trigger.side).attributes;
-  return trigger.require.every((condition) => holds(rules, condition, landing, read));
+  return conditions.every((condition) => holds(rules, condition, landing, read));
+}
+
+/** The trigger's effects should fire: its requirements and its `when` conditions hold. */
+export function isSatisfied(rules: RuleBook, trigger: Trigger, landing: Landing): boolean {
+  return allHold(rules, trigger, [...trigger.require, ...trigger.when], landing);
 }
 
 /** The first trigger whose requirements this landing breaks. */
 export function brokenTrigger(rules: RuleBook, landing: Landing): Trigger | undefined {
-  return triggersFor(rules, landing).find((trigger) => !isSatisfied(rules, trigger, landing));
+  return triggersFor(rules, landing).find((trigger) => !allHold(rules, trigger, trigger.require, landing));
 }
 
 export function isRun(cards: Attributes[], attribute: string, step: 1 | -1, sameAttribute?: string): boolean {
@@ -61,6 +66,16 @@ function holds(
   landing: Landing,
   read: (shown: ShownCard) => Attributes,
 ): boolean {
+  if (condition.check === 'anyOf') return condition.options.some((option) => holdsBasic(rules, option, landing, read));
+  return holdsBasic(rules, condition, landing, read);
+}
+
+function holdsBasic(
+  rules: RuleBook,
+  condition: BasicCondition,
+  landing: Landing,
+  read: (shown: ShownCard) => Attributes,
+): boolean {
   const cards = landing.cards.map(read);
   const placed = cards[0];
   if (!placed) return false;
@@ -71,6 +86,8 @@ function holds(
     }
     case 'attributeIs':
       return placed[condition.attribute] === condition.value;
+    case 'coveredIs':
+      return !!landing.covered && read(landing.covered)[condition.attribute] === condition.value;
     case 'movedAsRun':
       return isRun(cards, condition.attribute, condition.step, condition.sameAttribute);
     case 'combination': {

@@ -12,10 +12,12 @@ export type Relation = z.infer<typeof RelationSchema>;
 
 const StepSchema = z.union([z.literal(1), z.literal(-1)]);
 
-export const ConditionSchema = z.discriminatedUnion('check', [
+const basicConditions = [
   /** The placed card's attribute compared with the card it covers (onCard only). */
   z.object({ check: z.literal('compareWithCovered'), attribute: AttributeNameSchema, relation: RelationSchema }),
   z.object({ check: z.literal('attributeIs'), attribute: AttributeNameSchema, value: AttributeValueSchema }),
+  /** The covered card's attribute equals a value, e.g. anything may follow an 8 (onCard only). */
+  z.object({ check: z.literal('coveredIs'), attribute: AttributeNameSchema, value: AttributeValueSchema }),
   /** Cards moved together must climb or fall by `step`, optionally sharing another attribute. */
   z.object({
     check: z.literal('movedAsRun'),
@@ -34,6 +36,15 @@ export const ConditionSchema = z.discriminatedUnion('check', [
   z.object({ check: z.literal('firstInZoneIncludes'), attributes: AttributesSchema }),
   /** The first cards ever put in this zone must include the player's lowest card by this attribute. */
   z.object({ check: z.literal('firstInZoneIncludesLowest'), attribute: AttributeNameSchema }),
+] as const;
+
+export const BasicConditionSchema = z.discriminatedUnion('check', basicConditions);
+export type BasicCondition = z.infer<typeof BasicConditionSchema>;
+
+export const ConditionSchema = z.discriminatedUnion('check', [
+  ...basicConditions,
+  /** At least one of these must hold, e.g. same suit, or same rank, or an 8. One level deep. */
+  z.object({ check: z.literal('anyOf'), options: z.array(BasicConditionSchema).min(2).max(LIMITS.rulesPerTrigger) }),
 ]);
 export type Condition = z.infer<typeof ConditionSchema>;
 export type ConditionInput = z.input<typeof ConditionSchema>;
@@ -52,6 +63,16 @@ export const EffectSchema = z.discriminatedUnion('effect', [
     length: z.int().min(2).max(LIMITS.cardsPerZone),
     toZone: IdSchema,
   }),
+  /** Turn effects (need a turn setup): the next player loses their turn, or play changes direction. */
+  z.object({ effect: z.literal('skipNextPlayer') }),
+  z.object({ effect: z.literal('reverseTurnOrder') }),
+  /** The next player draws cards from a deck, and optionally loses their turn too. */
+  z.object({
+    effect: z.literal('nextPlayerDraws'),
+    deckId: IdSchema,
+    count: z.int().min(1).max(LIMITS.cardsPerPlay),
+    andSkips: z.boolean().default(false),
+  }),
 ]);
 export type Effect = z.infer<typeof EffectSchema>;
 export type EffectInput = z.input<typeof EffectSchema>;
@@ -64,12 +85,28 @@ export const TriggerSchema = z
     zones: z.array(IdSchema).max(LIMITS.zonesPerBoard).default([]),
     /** All must hold, or a player's move is refused. */
     require: z.array(ConditionSchema).max(LIMITS.rulesPerTrigger).default([]),
+    /** Effects fire only when these also hold; unlike `require`, they never refuse a move (e.g. "if it is a Queen"). */
+    when: z.array(ConditionSchema).max(LIMITS.rulesPerTrigger).default([]),
     then: z.array(EffectSchema).max(LIMITS.rulesPerTrigger).default([]),
     /** Which side's values the checks read: the side showing (default), or always the front or back. */
     side: z.enum(['shown', 'front', 'back']).default('shown'),
   })
-  .refine((trigger) => trigger.on === 'onCard' || trigger.require.every((c) => c.check !== 'compareWithCovered'), {
-    message: 'only onCard triggers can compare with the covered card',
-  });
+  .refine(
+    (trigger) => trigger.on === 'onCard' || ![...trigger.require, ...trigger.when].flatMap(flatten).some(readsCovered),
+    {
+      message: 'only onCard triggers can read the covered card',
+    },
+  );
 export type Trigger = z.infer<typeof TriggerSchema>;
 export type TriggerInput = z.input<typeof TriggerSchema>;
+
+/** Every basic condition inside a condition, including those inside anyOf. */
+export const flatten = (condition: Condition): BasicCondition[] =>
+  condition.check === 'anyOf' ? condition.options : [condition];
+
+const readsCovered = (condition: BasicCondition) =>
+  condition.check === 'compareWithCovered' || condition.check === 'coveredIs';
+
+export type TurnEffect = Extract<Effect, { effect: 'skipNextPlayer' | 'reverseTurnOrder' | 'nextPlayerDraws' }>;
+export const isTurnEffect = (effect: Effect): effect is TurnEffect =>
+  effect.effect === 'skipNextPlayer' || effect.effect === 'reverseTurnOrder' || effect.effect === 'nextPlayerDraws';
