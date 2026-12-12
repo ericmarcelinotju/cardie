@@ -12,7 +12,7 @@ export interface SeatView {
 export interface SessionView<GameView = unknown> {
   you: PlayerId;
   phase: SessionPhase;
-  game: { id: string; name: string; minPlayers: number; maxPlayers: number };
+  game: { id: string; name: string; description: string; minPlayers: number; maxPlayers: number };
   players: SeatView[];
   outcome: Outcome | null;
   /** Set when the last game ended because a player left. */

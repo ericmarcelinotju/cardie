@@ -27,7 +27,7 @@ const payToPlay = (on: TriggerInput['on']): TriggerInput => ({
 export const creatureDuel: GameDefinitionInput = {
   name: 'Creature Duel',
   description:
-    'For 2 players. Apply the board, register the deck and start. Shuffle, deal 4 to each player, then Start turns. ' +
+    'For 2 players. Shuffle, deal 4 to each player, then Start turns. ' +
     'Each turn you gain 2 Energy, may Draw one card, and may play creatures to your own field (Field 1 is the host’s) ' +
     'by paying their cost in Energy. To attack, select an enemy creature and add damage counters equal to your ' +
     'creature’s attack; a creature whose damage reaches its defense goes to the Graveyard by itself. ' +

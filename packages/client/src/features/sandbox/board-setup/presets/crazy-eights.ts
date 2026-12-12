@@ -13,7 +13,7 @@ const playedCard = (name: string, rank: number, then: TriggerInput['then']): Tri
 export const crazyEights: GameDefinitionInput = {
   name: 'Crazy Eights',
   description:
-    'Apply the board, register the deck and start. Shuffle, deal 5 to each player (7 with two players), ' +
+    'Shuffle, deal 5 to each player (7 with two players), ' +
     'then deal 1 face up to Discard and Start turns. On your turn play one card onto Discard that matches its ' +
     'suit or rank, or any 8. When you play an 8, name a suit out loud; anything may follow an 8, so play the named ' +
     'suit honestly. If you cannot or will not play, Draw from the deck (as many as you like) and Pass. ' +

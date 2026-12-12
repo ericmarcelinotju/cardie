@@ -13,3 +13,16 @@ export const GameDefinitionSchema = z.object({
 });
 export type GameDefinition = z.infer<typeof GameDefinitionSchema>;
 export type GameDefinitionInput = z.input<typeof GameDefinitionSchema>;
+
+/** A definition a table can be set up from in one go: what the table itself would refuse is refused up front. */
+export const PlayableDefinitionSchema = GameDefinitionSchema.superRefine((definition, context) => {
+  const deckIds = definition.decks.map((deck) => deck.id);
+  if (new Set(deckIds).size !== deckIds.length)
+    context.addIssue({ code: 'custom', message: 'deck ids must be unique' });
+  const pictures = new Set(
+    definition.decks.flatMap((deck) => deck.cards.flatMap((card) => [card.face.image, card.back.image])),
+  );
+  pictures.delete(undefined);
+  if (pictures.size > LIMITS.imagesPerTable)
+    context.addIssue({ code: 'custom', message: `at most ${LIMITS.imagesPerTable} pictures per table` });
+});

@@ -12,6 +12,7 @@ export function waitingRoom(view: SessionView, onStart: () => void): HTMLElement
     { class: 'panel waiting-room', 'aria-labelledby': 'waiting-title' },
     el('h2', { id: 'waiting-title' }, view.game.name),
     view.abandonedBy ? el('p', { class: 'notice' }, t.session.abandoned(view.abandonedBy)) : null,
+    view.game.description ? el('p', { class: 'notice' }, view.game.description) : null,
     el('p', { class: 'muted' }, t.session.playerRange(minPlayers, maxPlayers, view.players.length)),
     isHost
       ? el('button', { type: 'button', class: 'primary', disabled: !enough, onClick: onStart }, t.session.start)

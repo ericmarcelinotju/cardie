@@ -38,7 +38,7 @@ const combinations: CombinationInput[] = [
 export const bigTwo: GameDefinitionInput = {
   name: 'Big Two',
   description:
-    'Apply the board, register the deck and start. Shuffle, deal 13 to each player, then Start turns. ' +
+    'Shuffle, deal 13 to each player, then Start turns. ' +
     'Whoever holds the lowest card (3♦ with 4 players) leads with it. ' +
     'Select cards in your hand and play them to the Table; Pass if you cannot beat the last play. ' +
     'Order: 3 low … A, 2 high; suits ♦ < ♣ < ♥ < ♠. Straights follow that order (3-4-5-6-7 lowest, J-Q-K-A-2 highest).',

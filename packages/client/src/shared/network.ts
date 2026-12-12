@@ -59,8 +59,11 @@ export class TableConnection {
 export class TableNetwork {
   constructor(private readonly client: Client) {}
 
-  async createTable(nickname: string, game: GameId): Promise<TableConnection> {
-    return new TableConnection(await this.client.create(ROOM_NAME, { nickname, game }));
+  /** The game's configuration follows the create over the socket, which carries far bigger messages (pictures). */
+  async createTable(nickname: string, game: GameId, config: unknown = null): Promise<TableConnection> {
+    const room = await this.client.create(ROOM_NAME, { nickname, game });
+    if (config !== null) room.send(MESSAGE.command, { type: 'configure', config });
+    return new TableConnection(room);
   }
 
   async joinTable(code: string, nickname: string): Promise<TableConnection> {

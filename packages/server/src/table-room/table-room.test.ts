@@ -103,6 +103,24 @@ describe('sandbox table room', () => {
   });
 });
 
+describe('choosing the game before playing', () => {
+  it('opens a table that plays the configured game as soon as the host starts', async () => {
+    const sdk = new SdkClient(`ws://localhost:${PORT}`);
+    const host = player<TableView>(await sdk.create(ROOM_NAME, { nickname: 'Host' }));
+    host.send({ type: 'configure', config: { name: 'Duel', description: 'Deal 2 each.', board, decks: [deck] } });
+    const guest = player<TableView>(await sdk.joinById(host.room.roomId, { nickname: 'Guest' }));
+    const waiting = await guest.viewWhere((view) => view.players.length === 2 && view.game.name === 'Duel');
+    expect(waiting.game.description).toBe('Deal 2 each.');
+
+    const playing = guest.viewWhere((view) => view.state?.phase === 'playing');
+    host.start();
+    expect((await playing).state?.decks.map((d) => d.id)).toEqual(['main']);
+
+    await guest.room.leave();
+    await host.room.leave();
+  });
+});
+
 describe('card pictures', () => {
   it('sends each picture once, separately from views', async () => {
     const sdk = new SdkClient(`ws://localhost:${PORT}`);

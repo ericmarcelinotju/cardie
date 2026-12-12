@@ -8,6 +8,7 @@ import { LIMITS } from '../shared/limits';
 import type { RandomSource } from '../shared/random';
 import { fail, ok, type Result } from '../shared/result';
 import type { DealRequest } from './deal-request';
+import type { GameDefinition } from './game-definition';
 import type { TableError } from './table-errors';
 import type { BoardCardView, BoardView, TablePhase, TableView } from './table-view';
 import { TurnOrder } from './turn-order';
@@ -93,6 +94,19 @@ export class Table {
 
   get playerCount(): number {
     return this.players.size;
+  }
+
+  /** Lays out a game chosen before the room was made, so play begins with no setup step. */
+  setUpFrom(definition: GameDefinition): TableResult {
+    const host = this.hostId;
+    if (!host) return fail('NOT_HOST');
+    const board = this.configureBoard(host, definition.board);
+    if (!board.ok) return board;
+    for (const deck of definition.decks) {
+      const registered = this.registerDeck(host, deck);
+      if (!registered.ok) return registered;
+    }
+    return this.startGame(host);
   }
 
   configureBoard(actor: PlayerId, layout: BoardLayout): TableResult {

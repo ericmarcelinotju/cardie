@@ -11,7 +11,7 @@ const heartsAttributes = (rank: number, suit: SuitInfo) => ({
 export const hearts: GameDefinitionInput = {
   name: 'Hearts',
   description:
-    'For 4 players. Apply the board, register the deck and start. Shuffle and deal 13 to each player. ' +
+    'For 4 players. Shuffle and deal 13 to each player. ' +
     'Pass three cards: select them in your hand and use Give (left, right, across, then no pass, by hand). ' +
     'Then Start turns: whoever holds the 2♣ leads it. Play one card to the Trick on your turn; follow the led ' +
     'suit if you can. The highest card of the led suit takes the trick and leads next. Each heart taken costs ' +

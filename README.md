@@ -17,13 +17,13 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
 2. **Deal** — deal a number of cards to chosen players' hands or onto chosen zones (face up or down), or until
    the deck is empty (round-robin).
 3. **Hands** — every player sees their own hand; others see only how many cards you hold.
-4. **Board** — before the game starts the host sets up the board's zones (position, capacity, face up/down,
+4. **Board** — before the table is made, the host picks the game and can change the board's zones (position, capacity, face up/down,
    host-only, accepted card tags). After **Start game** the layout is locked and cards can only go into those zones.
    Face-down cards are visible only to the player who placed them; the host or that player can flip them, and
    **rotate** them a quarter turn either way (e.g. to turn a card sideways or mark it used). Moved cards keep their rotation.
    Cards already on the board can be moved to another zone; in a `cascade` zone (solitaire) the cards on top of
    them move with them, elsewhere a card moves on its own. A zone's accepted tags may be on either side of the card.
-5. **Triggers (rules as data)** — the host adds triggers in board setup. Each fires when a card is put
+5. **Triggers (rules as data)** — the host adds triggers when making the table. Each fires when a card is put
    **on the table** (into an empty zone) or **on another card**, in chosen zones:
    - _Only if_ checks (all must hold or the move is refused, naming the trigger): compare an attribute with the
      covered card's same or another attribute (one lower/higher, lower/higher, at most/at least, same, different —
@@ -50,7 +50,7 @@ Stack decision: [ADR 0001](docs/adr/0001-tech-stack.md).
    `points` attribute) and leads next.
 8. **Two-sided cards** — every card has a **front** and a **back**, each with a title, text, tags, attributes and an
    optional picture. Each trigger chooses which side its checks read: the side **shown** (default), the **front**
-   or the **back** (e.g. a tier printed on the back, even while the card lies face up). In board setup the host edits
+   or the **back** (e.g. a tier printed on the back, even while the card lies face up). When making the table the host edits
    every card under _Edit cards_ and can upload a picture for either side (resized in the browser to a small JPEG).
    Pictures are sent to each player once, not with every update.
    **Card size** is set per deck in centimetres: pick a common size (poker, bridge, standard American/Euro, mini
@@ -100,11 +100,11 @@ Client: `VITE_SERVER_URL` to point at a server on another host.
 
 ## How to play
 
-1. Host: pick a game, **Create table**, share the room code. Others: enter the code, **Join table**.
-2. Host: **Start game** in the waiting room.
-3. Host: pick a preset (or edit zones and triggers) → **Apply board** → **Register decks** → **Start playing**.
-4. Host: **Shuffle**, then **Deal** to players or zones.
-5. Everyone: select a card in your hand (or click a card on the table), then click a zone or a card in another
+1. Host: **New table…**, pick the game (a preset), optionally open _Customize zones, triggers and cards_, then
+   **Create table** and share the room code. Others: enter the code, **Join table**. Everyone sees which game it is.
+2. Host: **Start game** in the waiting room. The board and decks are ready; the game's setup notes stay on the side.
+3. Host: **Shuffle**, then **Deal** to players or zones.
+4. Everyone: select a card in your hand (or click a card on the table), then click a zone or a card in another
    zone to put it there. A selected table card can also be flipped or rotated (host or the player who placed it).
 
 **Big Two preset:** deal 13 each, then _Start turns_. Select several hand cards (sort them by `power`) and play them
@@ -119,12 +119,12 @@ and penalty points are counted for you.
 **Arcane Clash preset (2 players):** deal 5 each, Start turns. Draw, summon one monster a turn (rotate it for
 defense, flip it to set it hidden), cast spells on Cast, set traps face down, attack with upright monsters.
 
-**Spider Solitaire preset:** follow the deal steps shown in setup. Its two triggers enforce "build down by one
+**Spider Solitaire preset:** follow the deal steps in the setup notes. Its two triggers enforce "build down by one
 in suit", "only ordered runs move", turn up exposed cards and clear finished King→Ace runs.
 
 ## Custom games (JSON)
 
-In board setup, open _Or paste a game definition (JSON)_:
+When making a new table, open _Customize zones, triggers and cards_, then _Edit everything as JSON_:
 
 ```json
 {
@@ -199,5 +199,5 @@ packages/
             GameModule; games/sandbox is the data-driven table every preset runs on
   server/   Colyseus room: validates commands, runs a GameSession, sends each player their view
   client/   Vite + Three.js — features/lobby, features/session (header, waiting room),
-            features/sandbox (3D scene, hand, decks, board setup with zone + trigger editors, presets)
+            features/new-table (choose and tune the game before the room exists), features/sandbox (3D scene, hand, decks, game setup editor with zone + trigger editors, presets)
 ```

@@ -19,7 +19,7 @@ const pile = (index: number): ZoneInput => ({
 export const spiderSolitaire: GameDefinitionInput = {
   name: 'Spider Solitaire (one suit)',
   description:
-    'Apply the board, register the deck and start. Then deal from the stock onto zones: 4 face down to all piles, ' +
+    'Deal from the stock onto zones: 4 face down to all piles, ' +
     '1 face down to piles 1–4, then 1 face up to all piles. Each later deal: 1 face up to all piles. ' +
     'Clear 8 King-to-Ace runs to win.',
   board: {

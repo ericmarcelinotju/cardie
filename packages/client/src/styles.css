@@ -101,6 +101,14 @@ button.link {
   display: flex;
   gap: 0.5rem;
 }
+.new-table {
+  max-width: 48rem;
+  margin: 2rem auto;
+}
+.new-table-actions {
+  justify-content: space-between;
+  margin-top: 1rem;
+}
 .code-input {
   text-transform: uppercase;
   letter-spacing: 0.2em;
