@@ -15,6 +15,7 @@ export class GameSession {
   private phase: SessionPhase = 'lobby';
   private seats: SeatState[] = [];
   private state: unknown = null;
+  private config: unknown = null;
   private outcome: Outcome | null = null;
   private abandonedBy: string | null = null;
 
@@ -48,7 +49,14 @@ export class GameSession {
   }
 
   execute(actor: PlayerId, command: SessionCommand): Result<string> {
-    return command.type === 'start' ? this.start(actor) : this.act(actor, command.action);
+    switch (command.type) {
+      case 'configure':
+        return this.configure(actor, command.config);
+      case 'start':
+        return this.start(actor);
+      case 'action':
+        return this.act(actor, command.action);
+    }
   }
 
   assets(): Record<string, string> {
@@ -57,12 +65,16 @@ export class GameSession {
 
   viewFor(viewer: PlayerId): SessionView {
     const hostId = this.seats[0]?.id;
+    const described =
+      this.config !== null && this.game.describe
+        ? this.game.describe(this.config)
+        : { name: this.game.name, description: '' };
     return {
       you: viewer,
       phase: this.phase,
       game: {
         id: this.game.id,
-        name: this.game.name,
+        ...described,
         minPlayers: this.game.players.min,
         maxPlayers: this.game.players.max,
       },
@@ -73,6 +85,17 @@ export class GameSession {
     };
   }
 
+  /** Only between games, so a running game never changes under the players. */
+  private configure(actor: PlayerId, rawConfig: unknown): Result<SessionError> {
+    if (actor !== this.seats[0]?.id) return fail('NOT_HOST');
+    if (this.phase === 'playing') return fail('WRONG_PHASE');
+    if (!this.game.configSchema) return fail('NOT_CONFIGURABLE');
+    const config = this.game.configSchema.safeParse(rawConfig);
+    if (!config.success) return fail('INVALID_CONFIG');
+    this.config = config.data;
+    return ok();
+  }
+
   private start(actor: PlayerId): Result<SessionError> {
     if (actor !== this.seats[0]?.id) return fail('NOT_HOST');
     if (this.phase === 'playing') return fail('WRONG_PHASE');
@@ -81,6 +104,7 @@ export class GameSession {
     this.state = this.game.setup(
       this.seats.map(({ id, nickname }) => ({ id, nickname })),
       this.random,
+      this.config,
     );
     this.phase = 'playing';
     this.outcome = null;

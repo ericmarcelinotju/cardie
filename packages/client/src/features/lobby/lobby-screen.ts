@@ -5,44 +5,43 @@ import { showToast } from '../../shared/toast';
 import { GAMES, LIMITS, type GameId } from '@tabletop/engine';
 import { playableGames } from '../game-screens';
 
-export function lobbyScreen(network: TableNetwork, onConnected: (connection: TableConnection) => void): HTMLElement {
+interface LobbyOptions {
+  network: TableNetwork;
+  /** Kept between visits, so going back from the new-table step does not lose it. */
+  nickname: string;
+  onNewTable: (nickname: string, game: GameId) => void;
+  onConnected: (connection: TableConnection) => void;
+}
+
+export function lobbyScreen({ network, nickname: remembered, onNewTable, onConnected }: LobbyOptions): HTMLElement {
   const nickname = el('input', {
     id: 'nickname',
     required: true,
     maxlength: LIMITS.nicknameLength,
     autocomplete: 'nickname',
+    value: remembered,
   });
+  const games = playableGames();
+  // With one game there is nothing to choose; its own setup step picks the preset.
   const game = el(
     'select',
-    { id: 'game' },
-    ...playableGames().map((id) => el('option', { value: id }, GAMES[id].name)),
+    { id: 'game', hidden: games.length < 2 },
+    ...games.map((id) => el('option', { value: id }, GAMES[id].name)),
   );
   const code = el('input', { id: 'room-code', maxlength: 5, autocomplete: 'off', class: 'code-input' });
-  const buttons = [
-    el(
-      'button',
-      {
-        type: 'button',
-        onClick: () => connect(() => network.createTable(nickname.value.trim(), game.value as GameId)),
-      },
-      t.lobby.create,
-    ),
-    el(
-      'button',
-      { type: 'button', onClick: () => connect(() => network.joinTable(code.value, nickname.value.trim())) },
-      t.lobby.join,
-    ),
-  ];
-  const [createButton, joinButton] = buttons;
+  const newTable = () => {
+    if (nickname.reportValidity()) onNewTable(nickname.value.trim(), game.value as GameId);
+  };
+  const joinButton = el('button', { type: 'button', onClick: () => void join() }, t.lobby.join);
 
-  async function connect(open: () => Promise<TableConnection>) {
+  async function join() {
     if (!nickname.reportValidity()) return;
-    buttons.forEach((button) => (button.disabled = true));
+    joinButton.disabled = true;
     try {
-      onConnected(await open());
+      onConnected(await network.joinTable(code.value, nickname.value.trim()));
     } catch (error) {
       showToast(error instanceof Error ? error.message : t.errors.CONNECTION, 'error');
-      buttons.forEach((button) => (button.disabled = false));
+      joinButton.disabled = false;
     }
   }
 
@@ -53,8 +52,13 @@ export function lobbyScreen(network: TableNetwork, onConnected: (connection: Tab
     el('p', {}, t.lobby.subtitle),
     el('label', { for: 'nickname' }, t.lobby.nickname),
     nickname,
-    el('label', { for: 'game' }, t.lobby.game),
-    el('div', { class: 'lobby-join' }, game, createButton),
+    games.length < 2 ? null : el('label', { for: 'game' }, t.lobby.game),
+    el(
+      'div',
+      { class: 'lobby-join' },
+      game,
+      el('button', { type: 'button', class: 'primary', onClick: newTable }, t.lobby.create),
+    ),
     el('label', { for: 'room-code' }, t.lobby.roomCode),
     el('div', { class: 'lobby-join' }, code, joinButton),
   );

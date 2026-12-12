@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { ok, fail } from '../shared/result';
+import { sandbox } from '../games/sandbox/sandbox-module';
+import type { TableView } from '../table/table-view';
 import type { AnyGameModule, GameModule } from './game-module';
 import { GameSession } from './game-session';
 
@@ -97,4 +99,51 @@ describe('GameSession', () => {
     session.leave('a');
     expect(session.viewFor('b').players).toEqual([{ id: 'b', nickname: 'B', connected: true, isHost: true }]);
   });
+
+  it('only accepts a configuration from the host, between games, for games that take one', () => {
+    const session = sessionWith(['host', 'guest']);
+    expect(session.execute('host', { type: 'configure', config: {} })).toEqual({
+      ok: false,
+      error: 'NOT_CONFIGURABLE',
+    });
+    const table = new GameSession(sandbox as AnyGameModule, random);
+    table.join('host', 'Host');
+    table.join('guest', 'Guest');
+    expect(table.execute('guest', { type: 'configure', config: duel })).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect(table.execute('host', { type: 'configure', config: { name: '' } })).toEqual({
+      ok: false,
+      error: 'INVALID_CONFIG',
+    });
+    expect(table.execute('host', { type: 'configure', config: duel })).toEqual({ ok: true });
+    table.execute('host', { type: 'start' });
+    expect(table.execute('host', { type: 'configure', config: duel })).toEqual({ ok: false, error: 'WRONG_PHASE' });
+  });
+
+  it('starts a configured sandbox ready to play, under the chosen game name', () => {
+    const table = new GameSession(sandbox as AnyGameModule, random);
+    table.join('host', 'Host');
+    table.execute('host', { type: 'configure', config: duel });
+    expect(table.viewFor('host').game).toMatchObject({ name: 'Duel', description: 'Deal 3 each.' });
+    table.execute('host', { type: 'start' });
+    const view = table.viewFor('host').state as TableView;
+    expect(view.phase).toBe('playing');
+    expect(view.board?.layout.zones.map((zone) => zone.id)).toEqual(['center']);
+    expect(view.decks.map((deck) => deck.id)).toEqual(['main']);
+  });
+
+  it('refuses a game whose decks share an id', () => {
+    const table = new GameSession(sandbox as AnyGameModule, random);
+    table.join('host', 'Host');
+    const twice = { ...duel, decks: [...duel.decks, ...duel.decks] };
+    expect(table.execute('host', { type: 'configure', config: twice })).toEqual({ ok: false, error: 'INVALID_CONFIG' });
+  });
 });
+
+const duel = {
+  name: 'Duel',
+  description: 'Deal 3 each.',
+  board: {
+    zones: [{ id: 'center', name: 'Center', col: 0, row: 0, capacity: null, faceUp: true, placeableBy: 'anyone' }],
+  },
+  decks: [{ id: 'main', name: 'Main', cards: [{ back: 'Back', face: { title: 'A' }, copies: 6 }] }],
+};

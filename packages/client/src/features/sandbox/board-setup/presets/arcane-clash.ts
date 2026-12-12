@@ -93,7 +93,7 @@ const cards: DeckCardEntryInput[] = [
 export const arcaneClash: GameDefinitionInput = {
   name: 'Arcane Clash',
   description:
-    'For 2 players; the host plays the rows marked 1. Apply the board, register the deck and start. Shuffle, deal 5 ' +
+    'For 2 players; the host plays the rows marked 1. Shuffle, deal 5 ' +
     'to each player, then Start turns. On your turn: Draw one card, then summon one monster to your Monsters row ' +
     '(upright = attack position; rotate it sideways for defense position, or Flip it face down and rotate it to set ' +
     'it hidden). Cast spells on Cast: they work by themselves and go to the Graveyard. Set traps face down in your ' +

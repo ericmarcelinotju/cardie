@@ -18,12 +18,16 @@ export interface Outcome {
  * The rules of one game. The session handles lobby, players and turns of the network;
  * a module only knows its own state. Methods mutate `state` in place.
  */
-export interface GameModule<State, Action, View> {
+export interface GameModule<State, Action, View, Config = never> {
   readonly id: string;
   readonly name: string;
   readonly players: { min: number; max: number };
   readonly actionSchema: z.ZodType<Action>;
-  setup(seats: Seat[], random: RandomSource): State;
+  /** Games chosen and tuned before the room exists (e.g. a sandbox preset) accept this before they start. */
+  readonly configSchema?: z.ZodType<Config>;
+  /** The name and setup notes players see for a configured game, in place of the module's own name. */
+  describe?(config: Config): { name: string; description: string };
+  setup(seats: Seat[], random: RandomSource, config: Config | null): State;
   act(state: State, actor: PlayerId, action: Action): Result<string>;
   viewFor(state: State, viewer: PlayerId): View;
   outcome(state: State): Outcome | null;
@@ -33,4 +37,4 @@ export interface GameModule<State, Action, View> {
   removePlayer?(state: State, player: PlayerId): void;
 }
 
-export type AnyGameModule = GameModule<unknown, unknown, unknown>;
+export type AnyGameModule = GameModule<unknown, unknown, unknown, unknown>;

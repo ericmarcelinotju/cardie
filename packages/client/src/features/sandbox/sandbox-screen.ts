@@ -4,7 +4,6 @@ import { t } from '../../shared/i18n';
 import type { CardImages } from '../../shared/card-images';
 import type { TableConnection } from '../../shared/network';
 import type { GameScreen } from '../session/game-screen';
-import { BoardSetupPanel } from './board-setup/board-setup-panel';
 import { DeckPanel } from './deck-panel';
 import { attackControls, battlePanel } from './battle-panel';
 import { handCounts } from './hand-counts';
@@ -13,15 +12,15 @@ import { rulesPanel } from './rules-panel';
 import { turnPanel } from './turn-panel';
 import { TableScene, type Selection } from './scene/table-scene';
 
-/** Free-form table: the host lays out zones, triggers and decks; players move cards. */
+/** The table in play: the game was chosen before the room was made, so this screen is only for playing. */
 export class SandboxScreen implements GameScreen {
   readonly element: HTMLElement;
   private readonly side = el('aside', { class: 'side' });
   private readonly handSlot = el('div', { class: 'hand-slot' });
   private readonly scene: TableScene;
-  private readonly setupPanel: BoardSetupPanel;
   private readonly deckPanel: DeckPanel;
   private view: TableView | null = null;
+  private setupNotes = '';
   private selection: Selection | null = null;
   private sortBy: string | null = null;
   private readonly stopImageUpdates: () => void;
@@ -31,7 +30,6 @@ export class SandboxScreen implements GameScreen {
     private readonly images: CardImages,
   ) {
     const send = (command: TableCommandInput) => connection.act(command);
-    this.setupPanel = new BoardSetupPanel(send);
     this.deckPanel = new DeckPanel(send);
     const viewport = el('div', { class: 'viewport', 'aria-label': 'Table' });
     this.element = el('div', { class: 'table-screen' }, viewport, this.side, this.handSlot);
@@ -50,12 +48,11 @@ export class SandboxScreen implements GameScreen {
     const view = session.state as TableView | null;
     if (!view) return;
     this.view = view;
+    this.setupNotes = session.game.description;
     if (!this.selectionStillExists(view)) this.selection = null;
-    const isHost = view.players.some((p) => p.id === view.you && p.isHost);
 
-    this.setupPanel.update(view);
     this.deckPanel.update(view);
-    replaceChildren(this.side, ...this.sidePanels(view, isHost));
+    replaceChildren(this.side, ...this.sidePanels(view));
     replaceChildren(this.handSlot, view.phase === 'playing' ? this.hand(view) : null);
     this.scene.update(view, this.selection);
   }
@@ -69,7 +66,7 @@ export class SandboxScreen implements GameScreen {
     if (this.view) this.scene.update(this.view, this.selection);
   }
 
-  private sidePanels(view: TableView, isHost: boolean): (HTMLElement | null)[] {
+  private sidePanels(view: TableView): (HTMLElement | null)[] {
     const rules = view.board ? rulesPanel(view.board.layout) : null;
     if (view.phase === 'playing') {
       const turns = turnPanel({
@@ -89,10 +86,21 @@ export class SandboxScreen implements GameScreen {
         () => this.connection.act({ type: 'resolveAttack' }),
         () => this.connection.act({ type: 'cancelAttack' }),
       );
-      return [battle, turns, this.selectionBar(view), players, this.deckPanel.element, rules];
+      return [battle, turns, this.selectionBar(view), players, this.deckPanel.element, this.notesPanel(), rules];
     }
-    if (isHost) return [this.setupPanel.element];
-    return [el('section', { class: 'panel' }, el('p', {}, t.table.waitingForHost)), rules, this.deckPanel.element];
+    // Only a table created without a game stays in setup; the new-table step always sends one.
+    return [el('section', { class: 'panel' }, el('p', {}, t.table.notConfigured)), rules, this.deckPanel.element];
+  }
+
+  /** The game's setup notes (e.g. how many cards to deal), kept at hand for the whole game. */
+  private notesPanel(): HTMLElement | null {
+    if (!this.setupNotes) return null;
+    return el(
+      'details',
+      { class: 'panel', open: true },
+      el('summary', {}, t.table.setupNotes),
+      el('p', {}, this.setupNotes),
+    );
   }
 
   private hand(view: TableView): HTMLElement {
@@ -245,13 +253,7 @@ export class SandboxScreen implements GameScreen {
     this.selection = selection;
     const view = this.view;
     if (!view) return;
-    replaceChildren(
-      this.side,
-      ...this.sidePanels(
-        view,
-        view.players.some((p) => p.id === view.you && p.isHost),
-      ),
-    );
+    replaceChildren(this.side, ...this.sidePanels(view));
     replaceChildren(this.handSlot, view.phase === 'playing' ? this.hand(view) : null);
     this.scene.update(view, selection);
   }
