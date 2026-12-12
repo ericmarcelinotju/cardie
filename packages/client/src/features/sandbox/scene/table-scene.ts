@@ -22,6 +22,7 @@ import {
   Scene,
   TOUCH,
   Vector2,
+  Vector3,
   WebGLRenderer,
   type BufferGeometry,
   type Object3D,
@@ -47,6 +48,7 @@ const CASCADE_STEP = { faceUp: 0.32, faceDown: 0.14 };
 const CASCADE_EXTRA_ROWS = 3; // room below the board for cascading piles to grow into
 const SELECTED_LIFT = 0.08;
 const FIT_MARGIN = 1.06;
+const GLIDE_FRAMES = 15; // about the panels' 0.25 s slide at 60 fps
 const TABLE_BORDER = 0.15;
 const TABLE_RADIUS = 0.4;
 const ZONE_RADIUS = 0.12;
@@ -83,6 +85,9 @@ export class TableScene {
   private fittedLayout = '';
   private lastFit: { zones: Zone[]; grid: Grid } | null = null;
   private pointerDown = new Vector2();
+  /** Pixels on the right covered by the side panel; the board is framed in the space left of it. */
+  private coveredRight = 0;
+  private cameraGlide: { from: Vector3; to: Vector3; frame: number } | null = null;
   private readonly resizeObserver: ResizeObserver;
 
   constructor(
@@ -123,6 +128,13 @@ export class TableScene {
     }
     view.decks.forEach((deck, index) => this.addDeck(deck, index, grid));
     this.fitCamera(zones, grid);
+  }
+
+  /** Called when a panel slides over the right of the table, so the board is framed beside it. */
+  setCoveredRight(pixels: number): void {
+    if (pixels === this.coveredRight) return;
+    this.coveredRight = pixels;
+    if (this.lastFit) this.fitCamera(this.lastFit.zones, this.lastFit.grid, true);
   }
 
   dispose(): void {
@@ -234,20 +246,39 @@ export class TableScene {
     return plane;
   }
 
-  /** Frames the whole board for the current viewport shape; skipped while the layout and size are unchanged. */
-  private fitCamera(zones: Zone[], grid: Grid): void {
+  /** Frames the whole board in the uncovered part of the viewport; skipped while nothing it depends on changed. */
+  private fitCamera(zones: Zone[], grid: Grid, glide = false): void {
     this.lastFit = { zones, grid };
-    const layoutKey = JSON.stringify([zones, this.camera.aspect, grid.cellW, grid.cellD]);
-    if (layoutKey === this.fittedLayout) return;
+    const { clientWidth, clientHeight } = this.container;
+    const layoutKey = JSON.stringify([zones, clientWidth, clientHeight, this.coveredRight, grid.cellW, grid.cellD]);
+    if (layoutKey === this.fittedLayout || !clientWidth || !clientHeight) return;
     this.fittedLayout = layoutKey;
+    const visibleWidth = Math.max(clientWidth - this.coveredRight, clientWidth / 3);
     const { width, depth } = tableSize(grid);
     const halfFov = Math.tan(((this.camera.fov / 2) * Math.PI) / 180);
-    const height = (Math.max(depth / 2, width / 2 / this.camera.aspect) / halfFov) * FIT_MARGIN;
-    const centerX = -(DECK_COLUMN * grid.cellW) / 2;
+    const visibleAspect = visibleWidth / clientHeight;
+    const height = (Math.max(depth / 2, width / 2 / visibleAspect) / halfFov) * FIT_MARGIN;
+    // Slide the camera right so the board's centre lands in the middle of the uncovered area.
+    const unitsPerPixel = (2 * height * halfFov) / clientHeight;
+    const centerX = -(DECK_COLUMN * grid.cellW) / 2 + ((clientWidth - visibleWidth) / 2) * unitsPerPixel;
     // A tiny z offset keeps OrbitControls from flipping when looking straight down.
-    this.camera.position.set(centerX, height, 0.001);
-    this.controls.target.set(centerX, 0, 0);
-    this.controls.update();
+    const goal = new Vector3(centerX, height, 0.001);
+    this.cameraGlide = glide ? { from: this.camera.position.clone(), to: goal, frame: 0 } : null;
+    if (!glide) this.camera.position.copy(goal);
+    this.controls.target.set(glide ? this.controls.target.x : centerX, 0, 0);
+    if (!glide) this.controls.update();
+  }
+
+  /** Moves the camera a step along a running glide, which keeps pace with the panel's slide. */
+  private stepGlide(): void {
+    const glide = this.cameraGlide;
+    if (!glide) return;
+    glide.frame += 1;
+    const progress = Math.min(1, glide.frame / GLIDE_FRAMES);
+    const eased = 1 - (1 - progress) ** 3;
+    this.camera.position.lerpVectors(glide.from, glide.to, eased);
+    this.controls.target.set(this.camera.position.x, 0, 0);
+    if (progress === 1) this.cameraGlide = null;
   }
 
   private clearContent(): void {
@@ -291,6 +322,7 @@ export class TableScene {
         child.position.y = Math.max(restingY, child.position.y - DROP_SPEED);
       }
     }
+    this.stepGlide();
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }

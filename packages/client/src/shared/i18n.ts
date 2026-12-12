@@ -262,6 +262,10 @@ export const t = {
     shuffled: (name: string) => `${name} shuffled`,
     draw: 'Draw a card',
   },
+  drawers: {
+    hand: { show: 'Show your hand', hide: 'Hide your hand', showIcon: '▲ Hand', hideIcon: '▼' },
+    side: { show: 'Show the side panel', hide: 'Hide the side panel', showIcon: '◀', hideIcon: '▶' },
+  },
   hand: {
     title: 'Your hand',
     empty: 'Your hand is empty.',

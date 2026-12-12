@@ -5,6 +5,7 @@ import type { CardImages } from '../../shared/card-images';
 import type { TableConnection } from '../../shared/network';
 import type { GameScreen } from '../session/game-screen';
 import { DeckPanel } from './deck-panel';
+import { drawer } from './drawer';
 import { attackControls, battlePanel } from './battle-panel';
 import { handCounts } from './hand-counts';
 import { handPanel } from './hand-panel';
@@ -15,8 +16,10 @@ import { TableScene, type Selection } from './scene/table-scene';
 /** The table in play: the game was chosen before the room was made, so this screen is only for playing. */
 export class SandboxScreen implements GameScreen {
   readonly element: HTMLElement;
-  private readonly side = el('aside', { class: 'side' });
-  private readonly handSlot = el('div', { class: 'hand-slot' });
+  private readonly sideDrawer = drawer('side-drawer', t.drawers.side, () => this.frameBesideSidePanel());
+  private readonly handDrawer = drawer('hand-drawer', t.drawers.hand);
+  private readonly side = this.sideDrawer.content;
+  private readonly handSlot = this.handDrawer.content;
   private readonly scene: TableScene;
   private readonly deckPanel: DeckPanel;
   private view: TableView | null = null;
@@ -24,6 +27,7 @@ export class SandboxScreen implements GameScreen {
   private selection: Selection | null = null;
   private sortBy: string | null = null;
   private readonly stopImageUpdates: () => void;
+  private readonly sideResizeObserver = new ResizeObserver(() => this.frameBesideSidePanel());
 
   constructor(
     private readonly connection: TableConnection,
@@ -32,7 +36,8 @@ export class SandboxScreen implements GameScreen {
     const send = (command: TableCommandInput) => connection.act(command);
     this.deckPanel = new DeckPanel(send);
     const viewport = el('div', { class: 'viewport', 'aria-label': 'Table' });
-    this.element = el('div', { class: 'table-screen' }, viewport, this.side, this.handSlot);
+    // The table fills the screen; the hand and side panels float over it so its size never changes.
+    this.element = el('div', { class: 'table-screen' }, viewport, this.handDrawer.element, this.sideDrawer.element);
     this.scene = new TableScene(
       viewport,
       {
@@ -42,6 +47,7 @@ export class SandboxScreen implements GameScreen {
       images,
     );
     this.stopImageUpdates = images.onLoad(() => this.redrawScene());
+    this.sideResizeObserver.observe(this.sideDrawer.element);
   }
 
   update(session: SessionView): void {
@@ -53,13 +59,19 @@ export class SandboxScreen implements GameScreen {
 
     this.deckPanel.update(view);
     replaceChildren(this.side, ...this.sidePanels(view));
-    replaceChildren(this.handSlot, view.phase === 'playing' ? this.hand(view) : null);
+    this.renderHand(view);
     this.scene.update(view, this.selection);
   }
 
   dispose(): void {
     this.stopImageUpdates();
+    this.sideResizeObserver.disconnect();
     this.scene.dispose();
+  }
+
+  /** The hand may cover the board (it slides away), but the side panel is wide, so the board is framed beside it. */
+  private frameBesideSidePanel(): void {
+    this.scene.setCoveredRight(this.sideDrawer.isOpen() ? this.sideDrawer.element.offsetWidth : 0);
   }
 
   private redrawScene(): void {
@@ -101,6 +113,12 @@ export class SandboxScreen implements GameScreen {
       el('summary', {}, t.table.setupNotes),
       el('p', {}, this.setupNotes),
     );
+  }
+
+  private renderHand(view: TableView): void {
+    const playing = view.phase === 'playing';
+    this.handDrawer.element.hidden = !playing;
+    replaceChildren(this.handSlot, playing ? this.hand(view) : null);
   }
 
   private hand(view: TableView): HTMLElement {
@@ -254,7 +272,7 @@ export class SandboxScreen implements GameScreen {
     const view = this.view;
     if (!view) return;
     replaceChildren(this.side, ...this.sidePanels(view));
-    replaceChildren(this.handSlot, view.phase === 'playing' ? this.hand(view) : null);
+    this.renderHand(view);
     this.scene.update(view, selection);
   }
 
